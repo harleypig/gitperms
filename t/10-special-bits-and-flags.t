@@ -1,9 +1,11 @@
 #!/usr/bin/env perl
 
-# A restore behaviour reported broken in 2013 that is right today, pinned
-# end to end through --save and --set so it stays that way:
+# Two restore behaviours reported broken in 2013 that are right today, pinned
+# end to end through --save and --set so they stay that way:
 #
 #   #4 - setuid and setgid bits come back from a note
+#   #3 - a user-settable attribute flag is recorded as itself, not as 0, and
+#        comes back from the note
 
 ## no critic qw( ValuesAndExpressions::ProhibitLeadingZeros Lax::ProhibitLeadingZeros::ExceptChmod )
 
@@ -18,10 +20,15 @@ use File::Spec ();
 use File::Temp qw( tempdir );
 use JSON::PP   ();
 
-use GitPerms::Test::Repo qw( git_available new_repo write_file commit_all run_script note_for_head );
+use GitPerms::Test::Harness ();
+use GitPerms::Test::Repo    qw( capture git_available new_repo write_file commit_all run_script note_for_head );
 
 plan skip_all => 'git is not available'
   if ! git_available();
+
+# FS_NODUMP_FL from linux/fs.h: in FS_FL_USER_MODIFIABLE, so a file's owner
+# may set and clear it without CAP_LINUX_IMMUTABLE.
+my $NODUMP = 0x00000040;
 
 #-------------------------------------------------------------------------------
 # The note, flattened into { filename => inode-record }.
@@ -142,5 +149,75 @@ subtest 'setuid and setgid survive a restore' => sub {
 };
 
 #-------------------------------------------------------------------------------
+
+subtest 'a user-settable attribute flag round-trips through a note' => sub {
+
+  # Issue #3: flags were reported stored and restored as 0. t/03-file-flags.t
+  # covers get_file_flags and set_file_flags one call at a time; this drives
+  # the whole path, --save into the note and --set back out of it.
+
+  plan skip_all => 'ext2 attribute ioctls are Linux-only'
+    if $^O ne 'linux';
+
+  my $pkg = GitPerms::Test::Harness::load();
+
+  my $get_file_flags = $pkg->can( 'get_file_flags' );
+  my $set_file_flags = $pkg->can( 'set_file_flags' );
+
+  my $repo = new_repo();
+
+  my $flagged = write_file( $repo, 'flagged', "flagged\n" );
+  my $plain   = write_file( $repo, 'plain',   "plain\n" );
+
+  commit_all( $repo, 'initial' );
+
+  my $before = $get_file_flags->( $flagged );
+
+  plan skip_all => "FS_IOC_GETFLAGS is unsupported on the filesystem holding $repo->{ root } "
+    . '(overlayfs and older tmpfs do not implement it); point TMPDIR at ext4 to run this'
+    if ! defined $before;
+
+  plan skip_all => "FS_IOC_SETFLAGS is unsupported on the filesystem holding $repo->{ root }"
+    if ! $set_file_flags->( $flagged, $before | $NODUMP );
+
+  is( ( $get_file_flags->( $flagged ) & $NODUMP ), $NODUMP, 'the file carries FS_NODUMP_FL before --save' );
+
+  my $result = run_script( $repo, ['--save'] );
+  is $result->{ exit }, 0, '--save succeeded';
+
+  my $by_name = note_by_name( $repo );
+
+  cmp_ok $by_name->{ flagged }{ extnd_attr }, '!=', 0, 'the note records a non-zero extnd_attr';
+
+  is( ( $by_name->{ flagged }{ extnd_attr } & $NODUMP ), $NODUMP, 'the recorded extnd_attr carries FS_NODUMP_FL' );
+
+  is( ( $by_name->{ plain }{ extnd_attr } & $NODUMP ), 0, 'a file without the flag is recorded without it' );
+
+  # Clear it on disk, as the restore's own snapshot would be written.
+  $set_file_flags->( $flagged, $before & ~$pkg->FS_READONLY_FLAGS & 0xffffffff )
+    or die "clearing FS_NODUMP_FL failed: $!";
+
+  is( ( $get_file_flags->( $flagged ) & $NODUMP ), 0, 'the flag is cleared on disk' );
+
+  $result = run_script( $repo, ['--set'] );
+  is $result->{ exit }, 0, '--set succeeded';
+
+  is( ( $get_file_flags->( $flagged ) & $NODUMP ), $NODUMP, '--set put FS_NODUMP_FL back' );
+  is( ( $get_file_flags->( $plain ) & $NODUMP ),   0,       '...and did not put it on the other file' );
+
+  # The same check through a tool that shares nothing with the script.
+  SKIP: {
+
+    my ( $out, undef, $status ) = eval { capture( 'lsattr', '-d', '--', $flagged ) };
+
+    skip 'lsattr is not available', 1
+      if ! defined $status || $status != 0;
+
+    my ( $letters ) = $out =~ /\A(\S+)/;
+
+    like $letters, qr/d/, 'lsattr reports the no-dump flag after --set';
+
+  }
+};
 
 done_testing();

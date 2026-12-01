@@ -51,3 +51,33 @@ This setup script works for me in my own development environment.  Please, pleas
 If you're happy with it, run it like so:
 
 setup /path/to/top/level/git/repo
+
+Access times are best-effort
+----------------------------
+
+When gitperms saves a snapshot (`handle_metadata --save`, which the
+post-commit hook runs), it records each tracked file's access time (atime)
+along with its mode, owner, mtime and the rest. When it restores one
+(`handle_metadata --set`), it puts back exactly the atime the snapshot holds.
+
+The recorded atime is usually not when the file was last read. It is
+typically the moment the snapshot was taken.
+
+The reason is the order of the work. Before gitperms looks up any file's
+metadata, it runs `git status` to find files with uncommitted changes, so it
+can leave them alone. If git's cached information about a file is out of
+date, git reads the file's contents to check whether it really changed, and
+reading a file updates its atime. A file git reports as modified may be read
+once more, when gitperms hashes it to compare with the committed copy. Only
+after that does gitperms read the metadata it saves, so the atime it records
+is the one gitperms itself just caused.
+
+How the filesystem is mounted changes the picture again. On Linux, a
+filesystem mounted `noatime` never updates access times, and one mounted
+`relatime` (the kernel default since Linux 2.6.30) updates them only some of
+the time; see mount(8). Depending on the system, the recorded atime may be
+the snapshot time, an older read, or a value that was never updated at all.
+
+Treat a restored atime as a hint, not as a record of when the file was last
+read. gitperms does not try to correct for this. The mtime is not affected
+and is recorded and restored as it was.

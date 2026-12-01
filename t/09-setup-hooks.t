@@ -1,0 +1,177 @@
+#!/usr/bin/env perl
+
+# `setup` and the git hooks it installs, run for real: setup copies the hooks
+# into a throwaway repository, and git itself fires them. Nothing here calls
+# handle_metadata directly -- what is under test is that the hooks find it.
+#
+# A hook that cannot find the script fails quietly: post-commit and post-merge
+# cannot change git's exit status, so a commit "succeeds" with no note. The
+# checks therefore look at the result (a note, a restored mode), never only at
+# git's exit status.
+
+## no critic qw( ValuesAndExpressions::ProhibitLeadingZeros Lax::ProhibitLeadingZeros::ExceptChmod )
+
+use strict;
+use warnings;
+
+use lib 't/lib';
+
+use Test::More;
+
+use File::Spec ();
+
+use GitPerms::Test::Harness ();
+use GitPerms::Test::Repo qw( capture_in git_available new_repo git_in write_file commit_all );
+
+plan skip_all => 'git is not available'
+  if !git_available();
+
+my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
+
+#-------------------------------------------------------------------------------
+# A repository with gitperms installed and one commit whose note records a
+# 0600 file -- a mode git cannot represent, so only a working hook restores it.
+
+sub installed_repo {
+
+  my $repo = new_repo();
+
+  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
+
+  die "setup failed (status $status): $out$err"
+    if $status != 0;
+
+  chmod 0600, write_file( $repo, 'secret', "secret\n" );
+
+  my ( undef, $commit_err ) = commit_all( $repo, 'initial' );
+
+  die "no note after the first commit; post-commit is broken in a plain clone: $commit_err"
+    if !defined note_in( $repo, $repo->{ root } );
+
+  return $repo;
+
+}
+
+#-------------------------------------------------------------------------------
+
+sub note_in {
+
+  my ( $repo, $dir ) = @_;
+
+  my ( $out, undef, $status ) = git_in( $repo, '-C', $dir, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
+
+  return if $status != 0;
+
+  return $out;
+
+}
+
+#-------------------------------------------------------------------------------
+
+sub mode_of {
+
+  my ( $path ) = @_;
+
+  return sprintf '%04o', ( stat $path )[2] & 07777;
+
+}
+
+#-------------------------------------------------------------------------------
+
+sub add_worktree {
+
+  my ( $repo ) = @_;
+
+  my $linked = File::Spec->catdir( $repo->{ base }, 'linked' );
+
+  my ( undef, $err, $status ) = git_in( $repo, 'worktree', 'add', '--quiet', '-b', 'side', $linked );
+
+  return ( $linked, $err, $status );
+
+}
+
+#-------------------------------------------------------------------------------
+
+subtest 'setup installs the hooks and the script' => sub {
+
+  my $repo = installed_repo();
+
+  my $hooks = File::Spec->catdir( $repo->{ root }, '.git', 'hooks' );
+
+  for my $name ( qw( post-commit post-checkout post-merge handle_metadata ) ) {
+    ok -x File::Spec->catfile( $hooks, $name ), "$name is installed and executable";
+  }
+
+};
+
+subtest 'a commit in the main work tree is recorded' => sub {
+
+  my $repo = installed_repo();
+
+  like note_in( $repo, $repo->{ root } ), qr/"secret"/, 'post-commit wrote a note naming the file';
+
+};
+
+subtest 'git worktree add, where .git is a file' => sub {
+
+  my $repo = installed_repo();
+
+  my ( $linked, $err, $status ) = add_worktree( $repo );
+
+  is $status >> 8, 0, 'git worktree add exits 0 -- post-checkout found handle_metadata'
+    or diag $err;
+
+  unlike $err, qr/not found/, 'and no hook complained of a missing path';
+
+  ok -f File::Spec->catfile( $linked, '.git' ), 'the linked worktree has a .git file, not a directory';
+
+  is mode_of( File::Spec->catfile( $linked, 'secret' ) ), '0600', 'the recorded 0600 mode was restored in the worktree';
+
+};
+
+subtest 'a commit in a linked worktree is recorded' => sub {
+
+  my $repo = installed_repo();
+
+  my ( $linked ) = add_worktree( $repo );
+
+  my $file = File::Spec->catfile( $linked, 'added' );
+
+  open my $fh, '>', $file or die "create $file: $!";
+  print { $fh } "added\n";
+  close $fh or die "close $file: $!";
+
+  git_in( $repo, '-C', $linked, 'add', 'added' );
+
+  my ( undef, $err ) = git_in( $repo, '-C', $linked, 'commit', '--quiet', '-m', 'in the worktree' );
+
+  like note_in( $repo, $linked ), qr/"added"/, 'post-commit wrote a note for the worktree commit'
+    or diag $err;
+
+};
+
+subtest 'a merge in a linked worktree restores modes' => sub {
+
+  my $repo = installed_repo();
+
+  my ( $linked ) = add_worktree( $repo );
+
+  # A second 0600 file on master, then fast-forward the worktree's branch to
+  # it. git writes the new file at its default mode; only post-merge running
+  # --set brings it back to 0600.
+  chmod 0600, write_file( $repo, 'later', "later\n" );
+
+  commit_all( $repo, 'add later' );
+
+  my ( undef, $err, $status ) = git_in( $repo, '-C', $linked, 'merge', '--quiet', '--ff-only', 'master' );
+
+  is $status >> 8, 0, 'the merge itself succeeded'
+    or diag $err;
+
+  unlike $err, qr/not found/, 'and no hook complained of a missing path';
+
+  is mode_of( File::Spec->catfile( $linked, 'later' ) ), '0600', 'post-merge restored the recorded 0600 mode';
+
+};
+
+done_testing();

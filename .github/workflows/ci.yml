@@ -21,24 +21,32 @@ on:
 permissions:
   contents: read
 
+# A pull request's runs group on its ref, so a new push cancels the stale run.
+# Every other event groups on its commit, so a run on master is never
+# cancelled, in progress or pending, and each merge gets its own result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
 
   perlcritic:
     name: perlcritic
     runs-on: ubuntu-latest
+    # Slowest successful run 23 s, of 21 measured 2026-07-30 to 2026-12-06
+    # (median 11 s). Five minutes leaves room for a slow image pull.
+    timeout-minutes: 5
 
     steps:
       - name: Check out
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
-      # The operator publishes perl-tools, which carries Perl::Critic 1.156,
-      # so the job neither builds Perl::Critic nor pins a CPAN version here.
-      # It has no :latest tag; the tag is explicit and the digest pins it, so
-      # a re-pushed tag cannot change what runs.
+      # The image is pinned by tag and digest in .github/perl-tools/Dockerfile,
+      # its one home, where Dependabot can bump it; this step reads the FROM
+      # line. The image carries Perl::Critic, so the job neither builds it
+      # nor pins a CPAN version here.
       #
       # The image has no ENTRYPOINT (its CMD starts the perl debugger), hence
       # `--entrypoint perlcritic`.
@@ -47,9 +55,13 @@ jobs:
       # job container has to carry Node.js for actions/checkout to run inside
       # it, and this image does not.
       - name: perlcritic --severity 4 (differential, against t/perlcritic.baseline)
-        env:
-          IMAGE: ghcr.io/harleypig/perl-tools:1.0.3@sha256:61ae2f8d0db7a74275b6818c5b010e968c1ce7c1428a088587c6ea960a21e7b7
+        # Slowest successful run of this step 8 s, image pull included, of 15
+        # measured 2026-07-30 to 2026-12-06.
+        timeout-minutes: 3
         run: |
+          IMAGE=$(sed -n 's/^FROM[[:space:]]\{1,\}//p' .github/perl-tools/Dockerfile)
+          test -n "$IMAGE" || { echo "::error::no FROM line in .github/perl-tools/Dockerfile"; exit 1; }
+          export IMAGE
           cat > "$RUNNER_TEMP/perlcritic" <<EOF
           #!/bin/sh
           exec docker run --rm --volume "$GITHUB_WORKSPACE:/mnt" --workdir /mnt \\
@@ -61,10 +73,15 @@ jobs:
   tier1:
     name: tier1
     runs-on: ubuntu-latest
+    # Slowest successful run 19 s, of 25 measured 2026-07-30 to 2026-12-06
+    # (median 10 s).
+    timeout-minutes: 5
 
     steps:
       - name: Check out
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       # gitperms depends on nothing outside core perl, which is the whole point
       # of the modernisation. Recording the versions the suite actually ran

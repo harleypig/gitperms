@@ -1,0 +1,37 @@
+version: 2
+
+updates:
+
+  # Keeps the SHA-pinned actions in .github/workflows/ current, and the
+  # version comment beside each pin with them.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    # A new release is where a supply-chain attack enters, so version updates
+    # wait a week. Security updates are exempt from cooldown.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # The perl-tools image the perlcritic job runs. Dependabot cannot read the
+  # image out of the workflow, so it lives in this one-line Dockerfile, which
+  # the workflow reads. GHCR exposes no publication dates, so Dependabot
+  # skips the cooldown for this entry; it is stated for uniformity.
+  - package-ecosystem: "docker"
+    directory: "/.github/perl-tools"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+      include: "scope"

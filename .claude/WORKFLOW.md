@@ -82,18 +82,38 @@ gh api repos/harleypig/gitperms/rulesets/20078758 \
 Each row is a deliberate deferral: the decision and its precondition are
 recorded here, and the tracked issue carries the full reasoning and the
 acceptance criteria. The first three are **sentinels deliberately not
-declared**; the rest are protection work waiting on the same preconditions.
+declared** (operator, 2026-11-30, [#11][i11]). Each is named without its
+value, because a sentinel reader matches the full declaration wherever it
+appears and would take it as set. The rest are protection work waiting on the
+same preconditions.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| `auto-merge: enabled` | Green CI. It exists to skip the manual merge gate *because* server-side checks make it redundant — with no CI it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
-| `resolve-task: autonomous` | A **test suite** — not merely CI reporting. The sentinel lets trivial tasks land without an ask gate once CI is green, which is only meaningful if green means something. Also read from the **default branch**. | [#11][i11] |
-| `merge-finalization: enforce` | A planning doc carrying `[x]` items; none exists yet. | [#11][i11] |
+| The auto-merge sentinel | The default branch requiring status checks ([#10][i10]). The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
+| The resolve-task sentinel, at its autonomous level | The default branch requiring status checks ([#10][i10]). The test suite exists and CI runs it as `tier1`, but a red run does not yet stop a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is only meaningful if green is required. Also read from the **default branch**. | [#11][i11] |
+| The merge-finalization sentinel, at its enforce level | A planning doc carrying `[x]` items; none exists yet. | [#11][i11] |
 | `required_status_checks`, plus protection layers 2 (`no-commit-to-branch`) and 3 (`branch-protection.py`, which activates automatically once layer 2 is configured) | CI producing real context names, and a `.pre-commit-config.yaml` for layer 2. | [#10][i10] |
 | A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | `v2.0.0` being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
 
 Versioning and tagging policy lives in [`CONVENTIONS.md`][conv], where the
 **release-tag** skill reads it.
+
+## Issue evaluation: local gates
+
+<!-- MD022 is off for the gate heading: the gate format puts `position:` on
+the line directly under it. -->
+<!-- markdownlint-disable-next-line MD022 -->
+### decide-and-close
+position: replace escalate
+
+This repository's customer type is decide-and-close (operator, 2026-11-30,
+[#11][i11]). The line is blast radius, not certainty: options that are equal
+and whose consequences are small, pick one and close; options where one hurts
+more than another, ask. A reply that is close enough to a decision is
+confirmed ("Say 'yes do this thing' so we're clear"), not asked again. With
+no solid recommendation, say so: a tentative one with the alternatives, or
+the options with none. A hard override, if this repository declares one,
+still outranks this gate.
 
 [ruleset]: ../.github/rulesets/protect-master.json
 [conv]: CONVENTIONS.md

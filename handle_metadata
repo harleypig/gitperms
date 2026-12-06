@@ -739,7 +739,8 @@ sub tree_entries {
 # Carry each rewritten commit's note onto the commit that replaced it. @pairs
 # are the lines the post-rewrite hook reads, "<old> <new>[ <extra>]", in the
 # order git processed them -- so where a squash maps several commits onto
-# one, each later commit is merged over the earlier ones.
+# one, each later commit is merged over the earlier ones, and a commit's
+# rewritten parent is merged before it is.
 #
 # Nothing is written unless both notes are usable: a fresh note that is
 # missing or broken is not ours to replace with a fragment of the old one.
@@ -748,10 +749,24 @@ sub rewrite_notes {
 
   my ( $command, @pairs ) = @_;
 
-  for my $pair ( @pairs ) {
+  my @valid = map { /\A([[:xdigit:]]+) ([[:xdigit:]]+)/ ? [ $1, $2 ] : () } @pairs;
 
-    my ( $old, $new ) = $pair =~ /\A([[:xdigit:]]+) ([[:xdigit:]]+)/
-      or next;
+  # An amend made while a rebase is stopped is recorded for the rebase's own
+  # run of this hook, which comes later and would otherwise lay the original
+  # commit's record back over it.
+  record_amends( @valid ) if $command eq 'amend';
+
+  my $amends = $command eq 'rebase' ? read_amends() : {};
+
+  my %rewritten;  # the new commits of the pairs already seen
+
+  for my $pair ( @valid ) {
+
+    my ( $old, $new ) = @$pair;
+
+    my $parent_rewritten = $command eq 'rebase' && $rewritten{ parent_of( $new ) // q{} };
+
+    $rewritten{ $new } = 1;
 
     my ( $old_note, $old_problem ) = read_note( $old );
 
@@ -774,16 +789,238 @@ sub rewrite_notes {
 
     }
 
-    my ( $merged, $carried ) = merge_notes( $command, $old_note, $fresh_note, tree_entries( $old ), tree_entries( $new ) );
+    my ( $old_tree, $new_tree ) = ( tree_entries( $old ), tree_entries( $new ) );
+
+    my $keep = $command eq 'rebase' ? amended_names( $new, $fresh_note, $new_tree, $amends ) : {};
+
+    my ( $merged, $carried ) = merge_notes( $command, $old_note, $fresh_note, $old_tree, $new_tree, $keep );
+
+    $carried += inherit_from_parent( $old, $new, $old_note, $old_tree, $merged, $new_tree, $keep )
+      if $parent_rewritten;
 
     write_note( $new, $merged, 1 )
       if $carried;
 
-  } ## end for my $pair ( @pairs)
+  } ## end for my $pair ( @valid)
 
   return;
 
 } ## end sub rewrite_notes
+
+# The first parent of $commit, or undef for a root commit.
+
+sub parent_of {
+
+  my ( $commit ) = @_;
+
+  my ( $out, undef, $syserr ) = run_cmd( qw( git rev-parse --verify --quiet ), "$commit^1" );
+
+  return $syserr ? undef : $out;
+
+}
+
+# Where an interactive rebase in progress keeps its state, or undef when none
+# is. git removes the directory when the rebase ends or is aborted, so what is
+# kept in it cannot outlive the rebase it belongs to.
+
+sub rebase_state_dir {
+
+  my ( $out, undef, $syserr ) = run_cmd( qw( git rev-parse --git-path rebase-merge ) );
+
+  return if $syserr || ! -d $out;
+
+  return $out;
+
+}
+
+#-------------------------------------------------------------------------------
+
+sub amends_file {
+
+  my $dir = rebase_state_dir()
+    or return;
+
+  return File::Spec->catfile( $dir, 'gitperms-amended' );
+
+}
+
+# Append the amend's pairs to the rebase's record of amends, when a rebase is
+# in progress.
+
+sub record_amends {
+
+  my @pairs = @_;
+
+  my $file = amends_file()
+    or return;
+
+  if ( open my $fh, '>>', $file ) {
+
+    print { $fh } "@$_\n" for @pairs;
+
+    close $fh
+      or warn "Unable to record the amend in $file: $!\n";
+
+  } else {
+
+    warn "Unable to record the amend in $file: $!\n";
+
+  }
+
+  return;
+
+} ## end sub record_amends
+
+# The amends made during the rebase in progress: new commit -> the commit it
+# amended.
+
+sub read_amends {
+
+  my $file = amends_file();
+
+  return {} if ! defined $file || ! -e $file;
+
+  open my $fh, '<', $file
+    or do { warn "Unable to read the amends in $file: $!\n"; return {} };
+
+  my %amended;
+
+  while ( my $line = <$fh> ) {
+
+    my ( $old, $new ) = $line =~ /\A([[:xdigit:]]+) ([[:xdigit:]]+)/
+      or next;
+
+    $amended{ $new } = $old;
+
+  }
+
+  close $fh
+    or warn "Unable to read the amends in $file: $!\n";
+
+  return \%amended;
+
+} ## end sub read_amends
+
+# The record facts a person sets on purpose. Times are left out: a checkout
+# moves them, and atime is best-effort.
+
+sub record_facts {
+
+  my ( $record ) = @_;
+
+  return join "\0", map { $_ // q{} } @{ $record }{ qw( type chmod uid gid extnd_attr ) };
+
+}
+
+# name -> record, for every name a note records.
+
+sub records_by_name {
+
+  my ( $note ) = @_;
+
+  my %by_name;
+
+  for my $md ( values %$note ) { ## no critic qw( References::ProhibitDoubleSigils )
+    for my $record ( values %$md ) { ## no critic qw( References::ProhibitDoubleSigils )
+      $by_name{ $_ } = $record for @{ $record->{ name } || [] };
+    }
+  }
+
+  return \%by_name;
+
+}
+
+# The names whose record was changed by an amend made during the rebase, and
+# so must keep the fresh record. $new was amended when the record of amends
+# leads back from it; the commit at the start of that chain is the one the
+# rebase made, and a name it holds with the same mode and object whose record
+# differs is a change made by hand at the stop. An amend git makes itself,
+# applying a fixup, writes no file it does not change, so it marks nothing.
+
+sub amended_names {
+
+  my ( $new, $fresh, $new_tree, $amends ) = @_;
+
+  my ( $first, %seen ) = ( $new );
+
+  $first = $amends->{ $first } while exists $amends->{ $first } && ! $seen{ $first }++;
+
+  return {} if $first eq $new;
+
+  my ( $made ) = read_note( $first );
+
+  return {} if ! $made;
+
+  my $made_tree = tree_entries( $first );
+  my $before    = records_by_name( $made );
+  my $after     = records_by_name( $fresh );
+
+  my %keep;
+
+  for my $name ( keys %$after ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+    next if ! $before->{ $name } || ! defined $made_tree->{ $name } || ! defined $new_tree->{ $name };
+
+    next if $made_tree->{ $name } ne $new_tree->{ $name };
+
+    $keep{ $name } = 1
+      if record_facts( $before->{ $name } ) ne record_facts( $after->{ $name } );
+
+  }
+
+  return \%keep;
+
+} ## end sub amended_names
+
+# Lay the merged note of $new's rewritten parent over $merged for every path
+# $new did not change from that parent: the rebase replayed nothing there, so
+# the work tree -- and the fresh note -- still hold whatever the parent's
+# commit left, and the parent's merged note is what it should have been.
+#
+# A record carried from $old wins where $old made a change of its own: its
+# record differs from that of its own parent, for the same mode and object.
+# Returns the number of records laid over.
+
+sub inherit_from_parent {
+
+  my ( $old, $new, $old_note, $old_tree, $merged, $new_tree, $keep ) = @_;
+
+  my $parent = parent_of( $new );
+
+  my ( $parent_note ) = read_note( $parent );
+
+  return 0 if ! $parent_note;
+
+  my %keep = %$keep;
+
+  my $old_parent = parent_of( $old );
+
+  my ( $old_parent_note ) = defined $old_parent ? read_note( $old_parent ) : ();
+
+  my $old_parent_tree = $old_parent_note ? tree_entries( $old_parent ) : {};
+  my $before          = records_by_name( $old_parent_note || {} );
+  my $own             = records_by_name( $old_note );
+
+  for my $name ( keys %$own ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+    # Only a record that carried from $old is in question.
+    next if ! defined $old_tree->{ $name } || ! defined $new_tree->{ $name } || $old_tree->{ $name } ne $new_tree->{ $name };
+
+    my $unchanged
+      = $before->{ $name }
+      && defined $old_parent_tree->{ $name }
+      && $old_parent_tree->{ $name } eq $old_tree->{ $name }
+      && record_facts( $before->{ $name } ) eq record_facts( $own->{ $name } );
+
+    $keep{ $name } = 1 if ! $unchanged;
+
+  }
+
+  my ( undef, $laid ) = merge_notes( 'rebase', $parent_note, $merged, tree_entries( $parent ), $new_tree, \%keep );
+
+  return $laid;
+
+} ## end sub inherit_from_parent
 
 # Lay the records of $old that still apply over $fresh, the note post-commit
 # wrote for the replacing commit. Modifies $fresh and returns it, with the
@@ -800,10 +1037,14 @@ sub rewrite_notes {
 # is what the user wants -- a mode changed just before amending included --
 # and a carried record only fills in a path the fresh note has no record of,
 # one post-commit declined because it was mid-edit.
+#
+# A record naming any path in %$keep is not carried.
 
 sub merge_notes {
 
-  my ( $command, $old, $fresh, $old_tree, $new_tree ) = @_;
+  my ( $command, $old, $fresh, $old_tree, $new_tree, $keep ) = @_;
+
+  $keep ||= {};
 
   my %recorded;  # path -> [ object, inode ] of its record in $fresh
 
@@ -831,10 +1072,12 @@ sub merge_notes {
 
       next if $command eq 'amend' && grep { exists $recorded{ $_ } } @names;
 
+      next if grep { $keep->{ $_ } } @names;
+
       push @carry, [ $object, $inode, $record ];
 
     }
-  }
+  } ## end for my $object ( sort...)
 
   for my $carried ( @carry ) {
 

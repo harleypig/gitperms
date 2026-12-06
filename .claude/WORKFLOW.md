@@ -8,9 +8,9 @@ config; this file records only what is genuinely specific to gitperms.
 **`tracker: github`**
 
 Captured follow-ups become **GitHub issues** via `gh`, not entries in a
-planning file. This repo has tracked its work as issues since 2013 and has no
-`TODO.md`; a planning doc arrives with the documentation phase, and issues
-remain the destination for captured follow-ups regardless.
+planning file. This repo has tracked its work as issues since 2013, and
+issues stay its only tracker: there is no planning document and none is
+planned (operator, 2026-12-06, [#33][i33]).
 
 ## Orchestration policy
 
@@ -19,9 +19,9 @@ remain the destination for captured follow-ups regardless.
 This repo is run under the team-of-roles model: the main-thread session is the
 **Project-Manager seat** and dispatches substantive edits to the owning
 role-subagent rather than authoring them directly. The norm itself, the
-`team-managed-delegation.py` nudge hook, and the exempt set (config/CI,
-lockfiles, plan files, agent memory, untracked scratch) are defined in the
-global `team-managed-delegation.md` — not restated here.
+reminder the main session gets when it edits a substantive file itself, and
+the exempt set (config/CI, lockfiles, plan files, agent memory, untracked
+scratch) are defined in the global config — not restated here.
 
 What *is* specific to gitperms is which file belongs to which seat:
 
@@ -35,39 +35,60 @@ What *is* specific to gitperms is which file belongs to which seat:
 
 The orchestrator keeps planning, review, CI/config wiring, and integration.
 
-This sentinel is read from the **working tree**, not the default branch — so
-it takes effect as soon as it is on disk, **including on the branch that adds
-it**. (That is the deliberate departure from `auto-merge`, which *is* read
-from the default branch.)
+This setting is read first from the operator's per-repository settings
+store, which lives with the global config outside this repository, and only
+then from the declaration at the top of this section. That declaration is the
+fallback, and it is read from the **working tree**, not the default branch —
+so it takes effect as soon as it is on disk, **including on the branch that
+adds it**. (That is the deliberate departure from the auto-merge setting,
+which *is* read from the default branch.)
 
 ## Branch protection
 
-`master` is protected by the **Protect Master Branch** ruleset. The applied
-JSON at [`.github/rulesets/protect-master.json`][ruleset] is the record of
-*what* is enforced — read it rather than a copy kept in step by hand. Only
-layer 1 (server-side) is in place; layers 2 and 3 are tracked in [#10][i10].
+`master` is protected in three layers, so that a mistake is caught at the
+earliest point that can see it.
+
+1. **Server-side** — the **Protect Master Branch** ruleset. The applied JSON
+   at [`.github/rulesets/protect-master.json`][ruleset] is the record of
+   *what* is enforced; read it rather than a copy kept in step by hand.
+2. **Commit-time** — the `no-commit-to-branch` hook in
+   [`.pre-commit-config.yaml`][precommit], which refuses a commit made
+   directly on `master`. It is inert in a clone until `pre-commit install`
+   has run there.
+3. **Edit-time** — the agent's own branch guard, which refuses an edit made
+   on a protected branch. It reads the protected set from that same
+   `no-commit-to-branch` hook, so it needs nothing configured here beyond
+   layer 2.
+
+**The record is ahead of the live ruleset until it is re-applied.** It now
+carries `required_status_checks`; applying it at GitHub is the operator's
+step, after the change that added it has merged ([#10][i10]). Until then the
+live ruleset requires no status checks, and the deferrals below that wait on
+required checks still wait.
 
 What the JSON cannot say — the repo-specific reasoning:
 
-**`required_status_checks` is deliberately absent.** When the ruleset was
-applied the repo had no CI at all, and a required check that never reports
-blocks every merge. With `bypass_actors: []` there is no escape short of
-editing the ruleset through the API, so adopting the house template's
-inherited check list would have wedged the repo outright.
+**The required checks are exactly `perlcritic` and `tier1`.** Those are the
+two job names in `.github/workflows/ci.yml`, which is what GitHub Actions
+reports as the check context, and both have run green on `master`. Tier 2
+(the Perl version matrix) and tier 3 (the privileged container) have runners
+but no tests yet and therefore no job, so they contribute **no** context — do
+not require one for them until they do. A required check that never reports
+blocks every merge, and with `bypass_actors: []` there is no escape short of
+editing the ruleset through the API. That is why the house template's
+inherited check list was never adopted, and why a new check is added here only
+after it has gone green on `master`.
 
-CI now exists (`.github/workflows/ci.yml`), and the contexts it produces are
-exactly:
+**Each check is pinned to the GitHub Actions app** (`integration_id` 15368,
+read from the check runs on `master`), so a status of the same name posted by
+anything else does not satisfy it. If CI ever moves off GitHub Actions, the
+pin must move with it or the check never arrives.
 
-- `perlcritic`
-- `tier1`
-
-Both are job names, which is what GitHub Actions reports as the check context.
-Tier 2 (the Perl version matrix) and tier 3 (the privileged container) have
-runners but no tests yet and therefore no job, so they contribute **no**
-context — do not require one for them until they do, or the ruleset wedges for
-the same reason the template would have.
-
-Adding these to the ruleset is [#10][i10].
+**A pull request need not be up to date with `master` before it merges**
+(`strict_required_status_checks_policy: false`). Merges are squash-only and
+several branches are often open at once; the strict policy would make every
+merge send every other open branch back for an update and a fresh CI run.
+Setting it to `true` and re-applying reverses that.
 
 To change the ruleset, edit the JSON and re-apply it. Plain `gh` uses the
 stored OAuth credential, which has the admin rights this needs:
@@ -81,19 +102,23 @@ gh api repos/harleypig/gitperms/rulesets/20078758 \
 
 Each row is a deliberate deferral: the decision and its precondition are
 recorded here, and the tracked issue carries the full reasoning and the
-acceptance criteria. The first three are **sentinels deliberately not
+acceptance criteria. The first two are **sentinels deliberately not
 declared** (operator, 2026-11-30, [#11][i11]). Each is named without its
 value, because a sentinel reader matches the full declaration wherever it
-appears and would take it as set. The rest are protection work waiting on the
-same preconditions.
+appears and would take it as set.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| The auto-merge sentinel | The default branch requiring status checks ([#10][i10]). The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
-| The resolve-task sentinel, at its autonomous level | The default branch requiring status checks ([#10][i10]). The test suite exists and CI runs it as `tier1`, but a red run does not yet stop a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is only meaningful if green is required. Also read from the **default branch**. | [#11][i11] |
-| The merge-finalization sentinel, at its enforce level | A planning doc carrying `[x]` items; none exists yet. | [#11][i11] |
-| `required_status_checks`, plus protection layers 2 (`no-commit-to-branch`) and 3 (`branch-protection.py`, which activates automatically once layer 2 is configured) | CI producing real context names, and a `.pre-commit-config.yaml` for layer 2. | [#10][i10] |
+| The auto-merge sentinel | The live ruleset requiring status checks ([#10][i10]). The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
+| The resolve-task sentinel, at its autonomous level | The live ruleset requiring status checks ([#10][i10]). The test suite exists and CI runs it as `tier1`, but a red run does not yet stop a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is only meaningful if green is required. Also read from the **default branch**. | [#11][i11] |
+| Applying the required status checks at GitHub, and confirming layer 3 on a clone of `master` | The operator's word, after the change adding them to the record has merged. | [#10][i10] |
 | A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | `v2.0.0` being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
+
+**Rejected, not deferred: the merge-finalization sentinel** (operator,
+2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's
+completed items, and this repository has no planning document — issues are
+its only tracker. Named without its value for the same reason as the rows
+above.
 
 Versioning and tagging policy lives in [`CONVENTIONS.md`][conv], where the
 **release-tag** skill reads it.
@@ -116,7 +141,9 @@ the options with none. A hard override, if this repository declares one,
 still outranks this gate.
 
 [ruleset]: ../.github/rulesets/protect-master.json
+[precommit]: ../.pre-commit-config.yaml
 [conv]: CONVENTIONS.md
 [i10]: https://github.com/harleypig/gitperms/issues/10
 [i11]: https://github.com/harleypig/gitperms/issues/11
 [i12]: https://github.com/harleypig/gitperms/issues/12
+[i33]: https://github.com/harleypig/gitperms/issues/33

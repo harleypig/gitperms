@@ -1,0 +1,56 @@
+---
+# Check-only pre-commit hooks: none of these modifies a file. They run on
+# `git commit` once a clone has run `pre-commit install`, and on demand with
+# `pre-commit run --all-files`.
+#
+# Deliberately absent, so a reader can tell a decision from an oversight:
+#
+# - trailing-whitespace and end-of-file-fixer can only fix (they rewrite the
+#   file), so they do not belong in a check-only config. They would go in a
+#   separate fix config, which this repository does not have yet.
+# - perltidy: ten of the test files do not match .perltidyrc, so the hook
+#   would fail on its first run. Adding it means reformatting those files in
+#   the same change (issue 10).
+# - shellcheck: `setup` has open findings (issue 32), and adding the hook
+#   means fixing them in the same change.
+# - check-shebang-scripts-are-executable: the test files under t/ carry a
+#   `#!/usr/bin/env perl` line but are run through `prove`, not executed,
+#   and are committed without the executable bit. Deciding which is right is
+#   the test files' owner's call, not this config's.
+#
+# Refresh the revs with `pre-commit autoupdate` when drift is suspected.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Layer 2 of master's protection: refuse a commit made directly on
+      # master, at commit time. The server-side ruleset refuses the push
+      # anyway; this catches it before any work is built on the wrong branch.
+      - id: no-commit-to-branch
+        args: [--branch, master]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-case-conflict
+      # post-merge is a symlink to post-checkout; this catches it being left
+      # dangling by a rename.
+      - id: check-symlinks
+      - id: check-executables-have-shebangs
+      # --fix=no turns the fixer into a check.
+      - id: mixed-line-ending
+        args: [--fix=no]
+      - id: check-yaml
+      - id: check-json
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      # gitleaks scans the files on disk (`dir`), not the staged diff: inside
+      # a linked worktree the git directory sits outside the mounted tree, so
+      # the stock git-index scan finds no repository and passes having read
+      # nothing. The image tag is pinned because the upstream hook's is not.
+      - id: gitleaks-docker
+        name: detect hardcoded secrets (gitleaks, worktree-safe dir scan)
+        language: docker_image
+        entry: zricethezav/gitleaks:v8.30.1 dir --redact --verbose .
+        pass_filenames: false

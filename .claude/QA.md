@@ -176,18 +176,19 @@ tool, and tier 1 tests it as such.
 ### 14. Code review — Active, informal
 
 A solo repository. The **Protect Master Branch** ruleset requires a pull
-request with zero approvals, squash merges only, and resolved threads, so
-every change passes through a PR that can be read; review itself is
-informal.
+request with zero approvals, squash merges only, resolved threads, and the
+`perlcritic` and `tier1` checks passing, so every change passes through a
+PR that can be read; review itself is informal.
 
-### 15. CI — Active (jobs), Planned (required checks)
+### 15. CI — Active
 
 - **Jobs: Active.** `.github/workflows/ci.yml` runs `perlcritic` and
   `tier1` on every pull request and push to `master`.
-- **Required checks: Planned, [#10][i10].** The ruleset record in
-  `.github/rulesets/protect-master.json` lists `perlcritic` and `tier1` as
-  required. Whether GitHub enforces them depends on that record being
-  applied, which [#10][i10] tracks.
+- **Required checks: Active.** The **Protect Master Branch** ruleset
+  requires `perlcritic` and `tier1`, both pinned to the GitHub Actions app,
+  so a pull request cannot merge until both pass. The live ruleset matches
+  its record, `.github/rulesets/protect-master.json`, as read back from the
+  API on 2026-12-06.
 
 ### 16. Safety — Missing
 

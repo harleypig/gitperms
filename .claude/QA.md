@@ -63,8 +63,11 @@ pre-commit run --all-files
   actionlint and zizmor when a file under `.github/workflows/` or the
   Dependabot configuration changes ([#35][i35]). It backs no required check.
 - **Shell: Planned, [#10][i10].** A shellcheck hook is a follow-up on that
-  issue. The findings it would have reported in `setup` are tracked on
-  [#32][i32].
+  issue. Run by hand on 2026-12-06, shellcheck v0.11.0 finds `setup`, the
+  git hooks and `t/perlcritic.sh` clean, and reports info-level notes on
+  `run-tests` and the tier 2 and tier 3 runners. Those are settled in the
+  change that adds the hook; *Deferred work* in
+  [`WORKFLOW.md`][workflow] lists them.
 - **Markdown: Missing.** `.markdownlint.json` is committed and nothing runs
   it.
 
@@ -226,6 +229,7 @@ its reason in the file's header; an entry without one is a defect.
 
 [tests]: TESTS.md
 [conv]: CONVENTIONS.md
+[workflow]: WORKFLOW.md
 [i10]: https://github.com/harleypig/gitperms/issues/10
 [i25]: https://github.com/harleypig/gitperms/issues/25
 [i32]: https://github.com/harleypig/gitperms/issues/32

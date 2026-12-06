@@ -116,7 +116,7 @@ appears and would take it as set.
 | The auto-merge sentinel | The live ruleset requiring status checks ([#10][i10]) is **met**; what remains is the operator's decision to declare it. The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
 | The resolve-task sentinel, at its autonomous level | The live ruleset requiring status checks ([#10][i10]) is **met**; what remains is the operator's decision to declare it. CI runs the test suite as `tier1`, and a red run stops a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is meaningful only because green is required. Also read from the **default branch**. | [#11][i11] |
 | A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#10][i10] |
-| A `shellcheck` hook | Fixing `setup`'s open findings ([#32][i32]) first, for the same reason. | [#10][i10] |
+| A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#10][i10] |
 | The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | [#10][i10] |
 | A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | `v2.0.0` being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
 
@@ -152,5 +152,4 @@ still outranks this gate.
 [i10]: https://github.com/harleypig/gitperms/issues/10
 [i11]: https://github.com/harleypig/gitperms/issues/11
 [i12]: https://github.com/harleypig/gitperms/issues/12
-[i32]: https://github.com/harleypig/gitperms/issues/32
 [i33]: https://github.com/harleypig/gitperms/issues/33

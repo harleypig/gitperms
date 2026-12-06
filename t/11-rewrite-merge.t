@@ -112,6 +112,21 @@ subtest 'rebase: a path the new commit no longer has is not carried' => sub {
 
 };
 
+subtest 'rebase: a path to keep is not carried, and only that path' => sub {
+
+  my $old   = { blobA => { 1 => record( '0700', 'kept' ) }, blobB => { 2 => record( '0700', 'carried' ) } };
+  my $fresh = { blobA => { 3 => record( '0750', 'kept' ) }, blobB => { 4 => record( '0755', 'carried' ) } };
+
+  my $tree = { kept => '100755 blobA', carried => '100755 blobB' };
+
+  my ( $merged, $carried ) = merge( 'rebase', $old, $fresh, $tree, { %$tree }, { kept => 1 } );
+
+  is $carried, 1, 'one record carried';
+
+  is_deeply modes( $merged ), { kept => '0750', carried => '0700' }, 'the kept path holds its fresh record';
+
+};
+
 subtest 'amend: post-commit saw the work tree, so its record wins' => sub {
 
   my $old   = { blobA => { 1 => record( '0600', 'plain' ) } };
@@ -337,6 +352,46 @@ SKIP: {
     };
 
   } ## end for my $case ( [ 'old note is not JSON'...])
+
+  subtest 'a rewritten parent with an unusable note passes nothing on' => sub {
+
+    my $repo = new_repo();
+
+    write_file( $repo, 'plain', "plain\n" );
+    commit_all( $repo, 'old parent' );
+
+    write_file( $repo, 'other', "other\n" );
+    commit_all( $repo, 'old child' );
+
+    my ( $old_parent ) = git_in( $repo, 'rev-parse', 'HEAD~1' );
+    my ( $old_child )  = git_in( $repo, 'rev-parse', 'HEAD' );
+
+    chomp( $old_parent, $old_child );
+
+    git_in( $repo, 'checkout',    '--quiet', '--detach', $old_parent );
+    git_in( $repo, 'commit',      '--quiet', '--amend',  '-m', 'new parent' );
+    git_in( $repo, 'cherry-pick', $old_child );
+
+    my ( $new_parent ) = git_in( $repo, 'rev-parse', 'HEAD~1' );
+    my ( $new_child )  = git_in( $repo, 'rev-parse', 'HEAD' );
+    my ( $blob )       = git_in( $repo, 'rev-parse', 'HEAD:plain' );
+
+    chomp( $new_parent, $new_child, $blob );
+
+    $add_note->( $repo, $old_parent, $note_json->( '0600', $blob ) );
+    $add_note->( $repo, $new_parent, "{ broken\n" );
+    $add_note->( $repo, $old_child,  $note_json->( '0600', $blob ) );
+    $add_note->( $repo, $new_child,  $note_json->( '0644', $blob ) );
+
+    my $result = $rewrite->( $repo, 'rebase', "$old_parent $new_parent\n$old_child $new_child\n" );
+
+    is $result->{ exit }, 0, 'exits 0'
+      or diag $result->{ stderr };
+
+    is_deeply modes( JSON::PP->new->decode( $note_of->( $repo, $new_child ) ) ), { plain => '0600' },
+      'the child still takes its own old record';
+
+  };
 
   subtest 'option handling' => sub {
 

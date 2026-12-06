@@ -84,6 +84,7 @@ GetOptions(
   force               => \my $force,
   help                => \my $help,
   quiet               => \my $quiet,
+  'rewrite=s'         => \my $rewrite,
   save                => \my $save,
   set                 => \my $set,
 ) or die "Problem parsing options, exiting.\n";
@@ -98,6 +99,10 @@ usage: $0 [options ...]
   --set                Set permissions according to the note.
   --create-on-missing  If a note does not exist, create it without prompting the user.
 
+  --rewrite <command>  Merge each rewritten commit's note into the note of the commit
+                       that replaced it. The post-rewrite hook runs this, passing git's
+                       command (amend or rebase) and the rewritten pairs on stdin.
+
   --quiet              Don't be so noisy.
   --help               This screen.
 
@@ -107,10 +112,13 @@ die $help_txt
   if defined $help;
 
 die "either --save or --set is required\n"
-  if ! defined $save && ! defined $set;
+  if ! defined $save && ! defined $set && ! defined $rewrite;
 
-die "--save and --set are mutually exclusive\n"
-  if defined $save && defined $set;
+die "--save, --set and --rewrite are mutually exclusive\n"
+  if ( grep { defined } $save, $set, $rewrite ) > 1;
+
+die "--rewrite takes the command git names: amend or rebase\n"
+  if defined $rewrite && $rewrite ne 'amend' && $rewrite ne 'rebase';
 
 my %metadata;
 
@@ -203,6 +211,12 @@ if ( defined $save ) {
     print "Done setting ...\n";
 
   }
+} elsif ( defined $rewrite ) {
+
+  # git writes the rewritten pairs to the hook's stdin. <> would read any
+  # leftover argument as a file name instead.
+  rewrite_notes( $rewrite, <STDIN> ); ## no critic qw( InputOutput::ProhibitExplicitStdin )
+
 } else {
 
   die "Unknown and unhandled error! How'd you get here?\n";
@@ -593,26 +607,275 @@ sub set_metadata_in_system { ## no critic qw( Subroutines::ProhibitExcessComplex
 
 sub set_note {
 
+  write_note( 'HEAD', \%metadata, $force );
+
+  return;
+
+}
+
+# Write $metadata as the note on $object, replacing a note already there only
+# when $replace is true.
+
+sub write_note {
+
+  my ( $object, $metadata, $replace ) = @_;
+
   my ( $fh, $filename ) = tempfile( unlink => 1 );
 
   # canonical keeps the key order stable so successive notes diff cleanly;
   # pretty keeps the note readable through `git notes show`.
-  print { $fh } JSON::PP->new->utf8->canonical->pretty->encode( \%metadata );
+  print { $fh } JSON::PP->new->utf8->canonical->pretty->encode( $metadata );
 
   # git reads the file itself, so the buffer has to reach disk first.
   close $fh
     or warn "Unable to write the note to $filename: $!\n";
 
-  my @cmd = ( qw( git notes --ref ), $NOTE_NS, qw( add HEAD -F ), $filename );
+  my @cmd = ( qw( git notes --ref ), $NOTE_NS, 'add', $object, '-F', $filename );
 
-  push @cmd, '--force' if defined $force;
+  push @cmd, '--force' if $replace;
 
   my ( $out, $err ) = run_cmd( @cmd );
   ! defined $quiet && warn "$out\n$err" if $err;
 
   return;
 
-} ## end sub set_note
+} ## end sub write_note
+
+# The decoded note on $object: ( $metadata ) when there is a usable one,
+# ( undef ) when there is none, and ( undef, $reason ) when there is one that
+# cannot be used -- which the caller must leave alone rather than overwrite.
+
+sub read_note {
+
+  my ( $object ) = @_;
+
+  my ( $out, $err, $syserr ) = run_cmd( qw( git notes --ref ), $NOTE_NS, 'show', $object );
+
+  # `git notes show` exits 1 when the object has no note, and 128 when the
+  # object itself will not resolve.
+  return
+    if $syserr >> 8 == 1;
+
+  return ( undef, sprintf 'git notes show %s: %s', describe_status( $syserr ), $err )
+    if $syserr;
+
+  my $metadata = eval { JSON::PP->new->utf8->decode( $out ) };
+
+  return ( undef, "its note is not valid JSON: $@" )
+    if ! defined $metadata;
+
+  return ( undef, 'its note is not a gitperms note' )
+    if ! note_shape_ok( $metadata );
+
+  names_to_bytes( $metadata );
+
+  return $metadata;
+
+} ## end sub read_note
+
+# Whether decoded JSON has the shape a note is built with: object id ->
+# inode -> record, where a record's names, if any, are a list. Valid JSON in
+# any other shape would make the merge die halfway or write a note --set
+# cannot use.
+
+sub note_shape_ok {
+
+  my ( $metadata ) = @_;
+
+  return 0 if ref $metadata ne 'HASH';
+
+  for my $md ( values %$metadata ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+    return 0 if ref $md ne 'HASH';
+
+    for my $record ( values %$md ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+      return 0 if ref $record ne 'HASH';
+
+      return 0 if exists $record->{ name } && ref $record->{ name } ne 'ARRAY';
+
+    }
+  }
+
+  return 1;
+
+} ## end sub note_shape_ok
+
+# Map each path in a commit to "<mode> <object>", the two facts that decide
+# whether a record of the path still describes it. A commit that cannot be
+# listed maps nothing, so nothing is carried from or onto it.
+
+sub tree_entries {
+
+  my ( $commit ) = @_;
+
+  my ( $out, $err, $syserr ) = run_cmd( qw( git ls-tree -r -t -z ), $commit );
+
+  if ( $syserr ) {
+
+    warn sprintf "git ls-tree %s %s\n%s\n", $commit, describe_status( $syserr ), $err;
+    return {};
+
+  }
+
+  my %entries;
+
+  for my $entry ( split /\0/, $out ) {
+
+    my ( $info, $path ) = split /\t/, $entry, 2;
+
+    next if ! defined $path;
+
+    my ( $mode, undef, $object ) = split / /, $info;
+
+    $entries{ $path } = "$mode $object";
+
+  }
+
+  return \%entries;
+
+} ## end sub tree_entries
+
+# Carry each rewritten commit's note onto the commit that replaced it. @pairs
+# are the lines the post-rewrite hook reads, "<old> <new>[ <extra>]", in the
+# order git processed them -- so where a squash maps several commits onto
+# one, each later commit is merged over the earlier ones.
+#
+# Nothing is written unless both notes are usable: a fresh note that is
+# missing or broken is not ours to replace with a fragment of the old one.
+
+sub rewrite_notes {
+
+  my ( $command, @pairs ) = @_;
+
+  for my $pair ( @pairs ) {
+
+    my ( $old, $new ) = $pair =~ /\A([[:xdigit:]]+) ([[:xdigit:]]+)/
+      or next;
+
+    my ( $old_note, $old_problem ) = read_note( $old );
+
+    if ( ! defined $old_note ) {
+
+      # No note on the old commit is ordinary -- it predates gitperms.
+      warn "Not merging the note of $old into $new: $old_problem\n"
+        if defined $old_problem;
+
+      next;
+
+    }
+
+    my ( $fresh_note, $fresh_problem ) = read_note( $new );
+
+    if ( ! defined $fresh_note ) {
+
+      warn sprintf "Not merging the note of %s into %s: %s\n", $old, $new, $fresh_problem // 'it has no note';
+      next;
+
+    }
+
+    my ( $merged, $carried ) = merge_notes( $command, $old_note, $fresh_note, tree_entries( $old ), tree_entries( $new ) );
+
+    write_note( $new, $merged, 1 )
+      if $carried;
+
+  } ## end for my $pair ( @pairs)
+
+  return;
+
+} ## end sub rewrite_notes
+
+# Lay the records of $old that still apply over $fresh, the note post-commit
+# wrote for the replacing commit. Modifies $fresh and returns it, with the
+# number of records carried.
+#
+# A record carries when every path it names holds the same mode and object
+# in both commits: it then still describes that path. Anything else -- a path
+# the rewrite changed, or one only the new commit has -- keeps the fresh
+# record.
+#
+# A rebase writes the files it replays, so for those the fresh note holds the
+# modes a checkout gives (a 0700 file comes back 0755), and a carried record
+# replaces the fresh one. An amend writes no file, so whatever post-commit saw
+# is what the user wants -- a mode changed just before amending included --
+# and a carried record only fills in a path the fresh note has no record of,
+# one post-commit declined because it was mid-edit.
+
+sub merge_notes {
+
+  my ( $command, $old, $fresh, $old_tree, $new_tree ) = @_;
+
+  my %recorded;  # path -> [ object, inode ] of its record in $fresh
+
+  for my $object ( keys %$fresh ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+    for my $inode ( keys %{ $fresh->{ $object } } ) {
+
+      $recorded{ $_ } = [ $object, $inode ] for @{ $fresh->{ $object }{ $inode }{ name } || [] };
+
+    }
+  }
+
+  my @carry;
+
+  for my $object ( sort keys %$old ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+    for my $inode ( sort keys %{ $old->{ $object } } ) {
+
+      my $record = $old->{ $object }{ $inode };
+      my @names  = @{ $record->{ name } || [] };
+
+      next if ! @names;
+
+      next if grep { ! defined $old_tree->{ $_ } || ! defined $new_tree->{ $_ } || $old_tree->{ $_ } ne $new_tree->{ $_ } } @names;
+
+      next if $command eq 'amend' && grep { exists $recorded{ $_ } } @names;
+
+      push @carry, [ $object, $inode, $record ];
+
+    }
+  }
+
+  for my $carried ( @carry ) {
+
+    my ( $object, $inode, $record ) = @$carried;
+
+    # Take each name out of the fresh record that held it, dropping a record
+    # or an object left with nothing in it.
+    for my $name ( @{ $record->{ name } } ) {
+
+      my $at = delete $recorded{ $name }
+        or next;
+
+      my ( $fresh_object, $fresh_inode ) = @$at;
+
+      my $names = $fresh->{ $fresh_object }{ $fresh_inode }{ name };
+
+      @$names = grep { $_ ne $name } @$names;
+
+      next if @$names;
+
+      delete $fresh->{ $fresh_object }{ $fresh_inode };
+
+      delete $fresh->{ $fresh_object }
+        if ! %{ $fresh->{ $fresh_object } };
+
+    } ## end for my $name ( @{ ...})
+
+    # The inode is only a grouping key -- the record carries its own -- so a
+    # fresh record still holding other names under it keeps its place and the
+    # carried one takes the next free key.
+    my $key = $inode;
+
+    $key .= q{+} while exists $fresh->{ $object }{ $key };
+
+    $fresh->{ $object }{ $key } = $record;
+
+  } ## end for my $carried ( ...)
+
+  return ( $fresh, scalar @carry );
+
+} ## end sub merge_notes
 
 sub get_note {
 

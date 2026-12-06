@@ -7,7 +7,6 @@
 #     make_special_file
 #   * FS_IOC_SETFLAGS, including the immutable and append-only flags that need
 #     CAP_LINUX_IMMUTABLE
-#   * setuid and setgid preservation across the chown-then-chmod ordering
 #   * hardlink reconstruction, which unlinks and relinks real files
 #
 # SCAFFOLD. The container plumbing below is real and documented; no tier-3

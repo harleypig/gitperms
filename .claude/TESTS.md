@@ -12,8 +12,11 @@ coverage policy. Which QA checks run, and the commands behind them, are in
 ./run-tests --list     # which tiers can run here, and why not
 ```
 
-Tier 1 alone is `prove -I t/lib t`. `-I t/lib` rather than `-l`, because
-the helpers live beside the tests and there is no distribution `lib/`.
+Tier 1 alone is `prove --directives -I t/lib t`. It uses `-I t/lib` rather
+than `-l` because the helpers live beside the tests and there is no
+distribution `lib/`. `--directives` prints each skipped or TODO result,
+which `prove` otherwise hides behind a bare `ok`, so a log shows whether a
+check actually ran.
 
 ## Three tiers, split by what the host has to provide
 
@@ -44,26 +47,27 @@ issue tracks filling them in ([`QA.md`][qa] lists both as Missing).
 ### Tier 3 — the overlayfs constraint
 
 **`FS_IOC_SETFLAGS` is not implemented on overlayfs, which is Docker's
-default storage driver.** Attribute tests run on a container's ordinary
-filesystem fail for reasons that have nothing to do with gitperms, and the
-failure looks like a gitperms bug. So tier 3 creates an ext4 image inside the
-container, mounts it over a loop device, and runs the attribute tests on that
-mount and never on overlayfs. Mounting it needs `--privileged`, or
-`CAP_SYS_ADMIN` plus `/dev/loop-control`.
+default storage driver.** Attribute tests that run on a container's
+ordinary filesystem fail for reasons that have nothing to do with
+gitperms, and the failure looks like a gitperms bug. So tier 3 creates an
+ext4 image inside the container, mounts it over a loop device, and runs the
+attribute tests on that mount and never on overlayfs. Mounting it needs
+`--privileged`, or `CAP_SYS_ADMIN` plus `/dev/loop-control`.
 
 **Keep tier 3 in two halves.** `CAP_CHOWN` and `CAP_MKNOD` are in Docker's
 default capability set, so the chown and device-node tests need no extra
-privilege; only the attribute tests, and the immutable and append-only flags
-that need `CAP_LINUX_IMMUTABLE`, need the privileged container. The runner
+privilege. Only the attribute tests need the privileged container,
+including the ones that set the immutable and append-only flags, which also
+need `CAP_LINUX_IMMUTABLE`. The runner
 keeps the two apart (`t/tier3/capable` and `t/tier3/privileged`, neither
 written yet), so the weaker half still runs under rootless Docker and on
 hardened CI runners where the privileged half cannot.
 
 **What the tree bears out.** The constraint and the two-halves plan are
 recorded in `t/tier3/run.sh`, and its loop-device probe is what `run-tests`
-checks. Nothing has exercised it: tier 3 has no tests, so the overlayfs
-failure has not been reproduced in this suite, and the loopback mount has
-never run.
+checks. Nothing has exercised that plan: tier 3 has no tests, so the
+overlayfs failure has not been reproduced in this suite, and the loopback
+mount has never run.
 
 ## The harness — testing a script's subroutines
 
@@ -71,7 +75,8 @@ never run.
 directory, parses `@ARGV`, and exits, so loading it with `require` or `do`
 would run all of that. `GitPerms::Test::Harness` (under `t/lib`) instead
 compiles the script's **own source**, not a copy of it, into a separate
-package, `GitPerms::Script`, without the top-level body:
+package, `GitPerms::Script`, leaving out the top-level body. What it
+compiles is:
 
 - the text before the first executable statement (the pragmas, imports and
   constants);
@@ -110,8 +115,7 @@ current Docker refuses to pull (checked 2026-12-06: `docker pull perl:5.20`
 fails with `unsupported manifest media type`). So `perl:5.22` is the oldest
 image the tier 2 matrix can use, and the matrix lists it first.
 
-**The issue that asked for this document said 5.22 is the floor tested. The
-tree does not bear that out.** Tier 2 is a scaffold, so CI tests only the
+**5.22 is not a tested floor.** Tier 2 is a scaffold, so CI tests only the
 Perl `ubuntu-latest` ships, which the `tier1` job records in its log. Run by
 hand on 2026-12-06, the tier 1 suite in `perl:5.22` (the matrix's own
 command) **fails** three test files, `t/09-setup-hooks.t`,
@@ -120,8 +124,8 @@ git 2.11.0, and the failures traced point at git, not Perl: that git has no
 `git worktree add --quiet`, and it words a push error differently from what
 the tests expect. One failure was not traced to a cause: a rebased commit's
 note is not carried across. Each Perl image brings its own git, so a version
-matrix built from the `perl:*` images tests two variables at once. Settle
-that before the matrix is switched on.
+matrix built from the `perl:*` images tests two variables at once. Separate
+the two before the matrix is switched on.
 
 The honest statement today: the floor that **passes** is the Perl CI runs.
 5.22 is the oldest that **can** be run, and on that image the suite fails,
@@ -143,7 +147,7 @@ What must be covered, whatever a percentage says:
 - each recorded attribute (mode, owner, times, special bits, ext2 flags,
   SELinux context) round-tripping through save and restore, with its failure
   path;
-- a missing or unreadable note, handled rather than dying;
+- a missing or unreadable note, handled without the script dying;
 - the hooks working from the main checkout and from a linked worktree;
 - a note following its commit through amend, rebase and merge;
 - the git configuration `setup` writes.

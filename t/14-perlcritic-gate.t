@@ -152,4 +152,63 @@ subtest 'a mismatch is diffed through files under TMPDIR, then removed' => sub {
 
 };
 
+subtest 'a tool that cannot run fails the gate and shows why' => sub {
+
+  my $dir = tempdir( CLEANUP => 1 );
+
+  # What a docker wrapper gives when the image cannot be pulled: no output
+  # at all, an error on stderr, exit 125.
+  my $tool = fake_perlcritic( $dir, stderr => "Unable to find image: pull access denied\n", exit => 125 );
+
+  my ( $out, $err, $exit ) = run_gate( $tool );
+
+  is $exit, 2, 'the gate exits 2, as for any other failure to run'
+    or diag "$out$err";
+
+  like $err, qr/pull access denied/, "the tool's own error is shown";
+
+  unlike $err, qr/does not match/, 'and it is not reported as a baseline mismatch';
+
+};
+
+subtest 'a tool error fails the gate even when its output matches' => sub {
+
+  my $dir = tempdir( CLEANUP => 1 );
+
+  my $tool = fake_perlcritic(
+    $dir,
+    stdout => baseline_entries(),
+    stderr => qq{Policy "Perl::Critic::Policy::Some::Thing" is not installed.\nCan't parse code: boom\n},
+    exit   => 1,
+  );
+
+  my ( $out, $err, $exit ) = run_gate( $tool );
+
+  is $exit, 2, 'exit 1 from perlcritic is an error, not a pass'
+    or diag "$out$err";
+
+  like $err, qr/Can't parse code: boom/, 'the error is shown';
+
+  unlike $err, qr/is not installed/, 'without the not-installed policy notices around it';
+
+};
+
+subtest 'not-installed policy notices alone do not fail the gate' => sub {
+
+  my $dir = tempdir( CLEANUP => 1 );
+
+  my $tool = fake_perlcritic(
+    $dir,
+    stdout => baseline_entries(),
+    stderr => qq{Policy "Perl::Critic::Policy::Some::Thing" is not installed.\n},
+    exit   => 2,
+  );
+
+  my ( $out, $err, $exit ) = run_gate( $tool );
+
+  is $exit, 0, 'the gate passes'
+    or diag "$out$err";
+
+};
+
 done_testing();

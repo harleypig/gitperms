@@ -34,23 +34,47 @@ baseline="$here/perlcritic.baseline"
 targets='handle_metadata t'
 
 #-----------------------------------------------------------------------------
-# Emit "<file> <policy>" per violation, sorted and deduplicated.
+# Run perlcritic, its stdout into $work/raw and its stderr into $work/errors.
+# Returns perlcritic's exit status: 0 clean, 2 violations found, and anything
+# else -- 1 from perlcritic itself, or whatever a wrapper exits with -- a run
+# that produced no verdict.
+
+run_perlcritic() {
+
+  # shellcheck disable=SC2086
+  ( cd -- "$root" && $PERLCRITIC --severity "$SEVERITY" --verbose '%f %p%n' $targets ) \
+    > "$work/raw" 2> "$work/errors"
+
+}
+
+#-----------------------------------------------------------------------------
+# Reduce $work/raw to "<file> <policy>" per violation, sorted and
+# deduplicated.
 #
 # Line numbers are deliberately left out: they churn on every edit and would
 # make the baseline useless. Policy-per-file is the stable unit.
 #
 # "<file> source OK" lines are perlcritic's clean-file notices, and the
-# "Policy ... is not installed" warnings come from .perlcriticrc naming
-# policies this build of Perl::Critic does not ship. Neither is a violation.
+# not-installed notices (see tool_errors) are dropped here too should a build
+# print them on stdout. Neither is a violation.
 
 current_violations() {
 
-  # shellcheck disable=SC2086
-  ( cd -- "$root" && $PERLCRITIC --severity "$SEVERITY" --verbose '%f %p%n' $targets 2>/dev/null ) \
-    | grep -v ' source OK$' \
+  grep -v ' source OK$' "$work/raw" \
     | grep -v '^Policy .* is not installed\.$' \
     | sed '/^$/d' \
     | sort -u
+
+}
+
+#-----------------------------------------------------------------------------
+# The tool's stderr without the "Policy ... is not installed" notices, which
+# come from .perlcriticrc naming policies this build of Perl::Critic does not
+# ship and say nothing about why a run failed.
+
+tool_errors() {
+
+  grep -v '^Policy .* is not installed\.$' "$work/errors"
 
 }
 
@@ -67,6 +91,15 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/perlcritic.XXXXXX") || exit 2
 # A signal does not run the EXIT trap in sh, so turn each into an exit.
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 1' HUP INT TERM
+
+status=0
+run_perlcritic || status=$?
+
+if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+  echo "perlcritic.sh: '$PERLCRITIC' failed (exit $status), so there is no verdict:" >&2
+  tool_errors >&2
+  exit 2
+fi
 
 actual=$(current_violations)
 

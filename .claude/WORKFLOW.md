@@ -10,7 +10,7 @@ config; this file records only what is genuinely specific to gitperms.
 Captured follow-ups become **GitHub issues** via `gh`, not entries in a
 planning file. This repo has tracked its work as issues since 2013, and
 issues stay its only tracker: there is no planning document and none is
-planned (operator, 2026-12-06, [#33][i33]).
+intended (operator, 2026-12-06, [#33][i33]).
 
 ## Orchestration policy
 
@@ -19,7 +19,7 @@ planned (operator, 2026-12-06, [#33][i33]).
 This repo is run under the team-of-roles model: the main-thread session is the
 **Project-Manager seat** and dispatches substantive edits to the owning
 role-subagent rather than authoring them directly. The norm itself, the
-reminder the main session gets when it edits a substantive file itself, and
+reminder the main session gets when it edits a substantive file directly, and
 the exempt set (config/CI, lockfiles, plan files, agent memory, untracked
 scratch) are defined in the global config — not restated here.
 
@@ -35,13 +35,13 @@ What *is* specific to gitperms is which file belongs to which seat:
 
 The orchestrator keeps planning, review, CI/config wiring, and integration.
 
-This setting is read first from the operator's per-repository settings
+This sentinel is read first from the operator's per-repository settings
 store, which lives with the global config outside this repository, and only
 then from the declaration at the top of this section. That declaration is the
 fallback, and it is read from the **working tree**, not the default branch —
 so it takes effect as soon as it is on disk, **including on the branch that
-adds it**. (That is the deliberate departure from the auto-merge setting,
-which *is* read from the default branch.)
+adds it**. (Reading the working tree is the deliberate departure from the
+auto-merge sentinel, which *is* read from the default branch.)
 
 ## Branch protection
 
@@ -60,24 +60,28 @@ earliest point that can see it.
    `no-commit-to-branch` hook, so it needs nothing configured here beyond
    layer 2.
 
-**The record is ahead of the live ruleset until it is re-applied.** It now
-carries `required_status_checks`; applying it at GitHub is the operator's
-step, after the change that added it has merged ([#10][i10]). Until then the
-live ruleset requires no status checks, and the deferrals below that wait on
-required checks still wait.
+**The record is ahead of the live ruleset until the operator re-applies
+it.** The record carries `required_status_checks`; re-applying it at GitHub
+is the operator's step, once the record is on `master` ([#10][i10]). Until
+then the live ruleset requires no status checks, and the deferrals below that
+wait on required checks still wait.
 
 What the JSON cannot say — the repo-specific reasoning:
 
 **The required checks are exactly `perlcritic` and `tier1`.** Those are the
-two job names in `.github/workflows/ci.yml`, which is what GitHub Actions
-reports as the check context, and both have run green on `master`. Tier 2
-(the Perl version matrix) and tier 3 (the privileged container) have runners
-but no tests yet and therefore no job, so they contribute **no** context — do
-not require one for them until they do. A required check that never reports
-blocks every merge, and with `bypass_actors: []` there is no escape short of
-editing the ruleset through the API. That is why the house template's
-inherited check list was never adopted, and why a new check is added here only
-after it has gone green on `master`.
+two job names in `.github/workflows/ci.yml`, and both have run green on
+`master`; a job name is what GitHub Actions reports as the check context.
+Tier 2 (the Perl version matrix) and tier 3 (the privileged container) have
+runners but no tests yet and therefore no job, so they contribute **no**
+context — do not require one for them until they do.
+
+A required check that never reports blocks every merge, and with
+`bypass_actors: []` there is no escape short of editing the ruleset through
+the API. That is why the house template's inherited check list was never
+adopted, and why a new check is added here only after it has gone green on
+`master`. For the same reason **a check that runs only when certain paths
+change is never made required**: every pull request that touches none of
+those paths would wait on it forever.
 
 **Each check is pinned to the GitHub Actions app** (`integration_id` 15368,
 read from the check runs on `master`), so a status of the same name posted by
@@ -117,8 +121,8 @@ appears and would take it as set.
 **Rejected, not deferred: the merge-finalization sentinel** (operator,
 2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's
 completed items, and this repository has no planning document — issues are
-its only tracker. Named without its value for the same reason as the rows
-above.
+its only tracker. It is named without its value for the same reason as the
+rows above.
 
 Versioning and tagging policy lives in [`CONVENTIONS.md`][conv], where the
 **release-tag** skill reads it.

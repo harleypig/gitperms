@@ -15,8 +15,9 @@
 #   means fixing them in the same change.
 # - check-shebang-scripts-are-executable: the test files under t/ carry a
 #   `#!/usr/bin/env perl` line but are run through `prove`, not executed,
-#   and are committed without the executable bit. Deciding which is right is
-#   the test files' owner's call, not this config's.
+#   and are committed without the executable bit. Whether they should be
+#   executable or lose the shebang is for the test files' owner to decide,
+#   not this config.
 #
 # Refresh the revs with `pre-commit autoupdate` when drift is suspected.
 

@@ -60,11 +60,11 @@ earliest point that can see it.
    `no-commit-to-branch` hook, so it needs nothing configured here beyond
    layer 2.
 
-**The record is ahead of the live ruleset until the operator re-applies
-it.** The record carries `required_status_checks`; re-applying it at GitHub
-is the operator's step, once the record is on `master` ([#10][i10]). Until
-then the live ruleset requires no status checks, and the deferrals below that
-wait on required checks still wait.
+**The record and the live ruleset match**, so both checks below are
+required at GitHub and a red run stops a merge. Reading the ruleset back
+from the API also shows fields GitHub fills in with their defaults, such as
+`do_not_enforce_on_create: false`; the record leaves those out, and that is
+not drift.
 
 What the JSON cannot say — the repo-specific reasoning:
 
@@ -113,9 +113,11 @@ appears and would take it as set.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| The auto-merge sentinel | The live ruleset requiring status checks ([#10][i10]). The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
-| The resolve-task sentinel, at its autonomous level | The live ruleset requiring status checks ([#10][i10]). The test suite exists and CI runs it as `tier1`, but a red run does not yet stop a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is only meaningful if green is required. Also read from the **default branch**. | [#11][i11] |
-| Applying the required status checks at GitHub, and confirming layer 3 on a clone of `master` | The operator's word, after the change adding them to the record has merged. | [#10][i10] |
+| The auto-merge sentinel | The live ruleset requiring status checks ([#10][i10]) is **met**; what remains is the operator's decision to declare it. The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
+| The resolve-task sentinel, at its autonomous level | The live ruleset requiring status checks ([#10][i10]) is **met**; what remains is the operator's decision to declare it. CI runs the test suite as `tier1`, and a red run stops a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is meaningful only because green is required. Also read from the **default branch**. | [#11][i11] |
+| A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#10][i10] |
+| A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#10][i10] |
+| The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | [#10][i10] |
 | A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | `v2.0.0` being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
 
 **Rejected, not deferred: the merge-finalization sentinel** (operator,

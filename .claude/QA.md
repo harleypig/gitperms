@@ -63,8 +63,11 @@ pre-commit run --all-files
   actionlint and zizmor when a file under `.github/workflows/` or the
   Dependabot configuration changes ([#35][i35]). It backs no required check.
 - **Shell: Planned, [#10][i10].** A shellcheck hook is a follow-up on that
-  issue. The findings it would have reported in `setup` are tracked on
-  [#32][i32].
+  issue. Run by hand on 2026-12-06, shellcheck v0.11.0 finds `setup`, the
+  git hooks and `t/perlcritic.sh` clean, and reports info-level notes on
+  `run-tests` and the tier 2 and tier 3 runners. Those are settled in the
+  change that adds the hook; *Deferred work* in
+  [`WORKFLOW.md`][workflow] lists them.
 - **Markdown: Missing.** `.markdownlint.json` is committed and nothing runs
   it.
 
@@ -176,18 +179,19 @@ tool, and tier 1 tests it as such.
 ### 14. Code review — Active, informal
 
 A solo repository. The **Protect Master Branch** ruleset requires a pull
-request with zero approvals, squash merges only, and resolved threads, so
-every change passes through a PR that can be read; review itself is
-informal.
+request with zero approvals, squash merges only, resolved threads, and the
+`perlcritic` and `tier1` checks passing, so every change passes through a
+PR that can be read; review itself is informal.
 
-### 15. CI — Active (jobs), Planned (required checks)
+### 15. CI — Active
 
 - **Jobs: Active.** `.github/workflows/ci.yml` runs `perlcritic` and
   `tier1` on every pull request and push to `master`.
-- **Required checks: Planned, [#10][i10].** The ruleset record in
-  `.github/rulesets/protect-master.json` lists `perlcritic` and `tier1` as
-  required. Whether GitHub enforces them depends on that record being
-  applied, which [#10][i10] tracks.
+- **Required checks: Active.** The **Protect Master Branch** ruleset
+  requires `perlcritic` and `tier1`, both pinned to the GitHub Actions app,
+  so a pull request cannot merge until both pass. The live ruleset matches
+  its record, `.github/rulesets/protect-master.json`, as read back from the
+  API on 2026-12-06.
 
 ### 16. Safety — Missing
 
@@ -225,6 +229,7 @@ its reason in the file's header; an entry without one is a defect.
 
 [tests]: TESTS.md
 [conv]: CONVENTIONS.md
+[workflow]: WORKFLOW.md
 [i10]: https://github.com/harleypig/gitperms/issues/10
 [i25]: https://github.com/harleypig/gitperms/issues/25
 [i32]: https://github.com/harleypig/gitperms/issues/32

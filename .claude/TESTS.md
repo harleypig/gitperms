@@ -119,7 +119,7 @@ image the tier 2 matrix can use, and the matrix lists it first.
 Perl `ubuntu-latest` ships, which the `tier1` job records in its log. Run by
 hand on 2026-12-06, the tier 1 suite in `perl:5.22` (the matrix's own
 command) **fails** three test files, `t/09-setup-hooks.t`,
-`t/11-setup-refspecs.t` and `t/12-post-rewrite-hook.t`. The image ships
+`t/12-post-rewrite-hook.t` and `t/15-setup-refspecs.t`. The image ships
 git 2.11.0, and the failures traced point at git, not Perl: that git has no
 `git worktree add --quiet`, and it words a push error differently from what
 the tests expect. One failure was not traced to a cause: a rebased commit's

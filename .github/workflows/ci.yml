@@ -35,16 +35,20 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
-      # The operator publishes this image, so the job neither builds Perl::Critic
-      # nor pins a CPAN version here. There is no :latest tag; the version is
-      # explicit on purpose.
+      # The operator publishes perl-tools, which carries Perl::Critic 1.156,
+      # so the job neither builds Perl::Critic nor pins a CPAN version here.
+      # It has no :latest tag; the tag is explicit and the digest pins it, so
+      # a re-pushed tag cannot change what runs.
+      #
+      # The image has no ENTRYPOINT (its CMD starts the perl debugger), hence
+      # `--entrypoint perlcritic`.
       #
       # Invoked with `docker run` rather than as a job `container:` because a
       # job container has to carry Node.js for actions/checkout to run inside
       # it, and this image does not.
       - name: perlcritic --severity 4 (differential, against t/perlcritic.baseline)
         env:
-          IMAGE: ghcr.io/harleypig/perlcritic:1.156
+          IMAGE: ghcr.io/harleypig/perl-tools:1.0.3@sha256:61ae2f8d0db7a74275b6818c5b010e968c1ce7c1428a088587c6ea960a21e7b7
         run: |
           cat > "$RUNNER_TEMP/perlcritic" <<EOF
           #!/bin/sh

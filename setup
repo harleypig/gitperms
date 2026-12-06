@@ -1,7 +1,9 @@
 #!/bin/sh
 
 dest_dir="$1"
-src_dir="`dirname $0`"
+
+# Absolute, because the script changes into the target before copying.
+src_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 if [ ! -d "$dest_dir" ]; then
 
@@ -10,16 +12,54 @@ if [ ! -d "$dest_dir" ]; then
 
 fi
 
-hooks="${dest_dir}/.git/hooks"
+cd "$dest_dir" || exit 1
 
-if [ ! -d "$hooks" ]; then
+# git searches upward for a repository, so without this a directory inside
+# some other work tree would resolve to that tree's hooks.
+if [ "$(git rev-parse --show-toplevel 2>/dev/null)" != "$(pwd -P)" ]; then
 
-  echo "$hooks doesn't exist"
+  echo "$dest_dir is not the top of a git work tree"
   exit 1
 
 fi
 
-if [ -e "${hooks}/post-commit" -o -e "${hooks}/post-checkout" -o -e "${hooks}/post-merge" -o -e "${hooks}/post-rewrite" ]; then
+# Where git runs hooks from: core.hooksPath when set, otherwise the hooks
+# directory shared by every worktree of the repository. The hooks look for
+# handle_metadata in the shared one whatever core.hooksPath says.
+hooks=$(git rev-parse --git-path hooks)
+script_dir="$(git rev-parse --git-common-dir)/hooks"
+
+for dir in "$hooks" "$script_dir"; do
+
+  if [ ! -d "$dir" ]; then
+
+    echo "${dest_dir}: $dir doesn't exist"
+    exit 1
+
+  fi
+
+done
+
+# A core.hooksPath outside the work tree is usually one several repositories
+# share, and every one of them would then run hooks that cannot find
+# handle_metadata.
+if [ -n "$(git config core.hooksPath)" ]; then
+
+  top=$(pwd -P)
+  hooks_abs=$(CDPATH='' cd -- "$hooks" && pwd -P)
+
+  case "$hooks_abs/" in
+    "$top"/*) ;;
+    *)
+      echo "core.hooksPath is $hooks_abs, outside ${top}; other repositories may share it"
+      echo "Point core.hooksPath inside the work tree, unset it for this repository, or set up gitperms manually"
+      exit 1
+      ;;
+  esac
+
+fi
+
+if [ -e "${hooks}/post-commit" ] || [ -e "${hooks}/post-checkout" ] || [ -e "${hooks}/post-merge" ] || [ -e "${hooks}/post-rewrite" ]; then
 
   echo "One of ${hooks}/post-{commit,checkout,merge,rewrite} hooks already exist"
   echo "You will have to setup gitperms manually"
@@ -29,10 +69,8 @@ fi
 
 cp "${src_dir}/post-commit" "${src_dir}/post-checkout" "${src_dir}/post-rewrite" "$hooks"
 ln -s post-checkout "${hooks}/post-merge"
-cp "${src_dir}/handle_metadata" "$hooks"
-chmod 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/post-rewrite" "${hooks}/handle_metadata"
-
-cd "$dest_dir"
+cp "${src_dir}/handle_metadata" "$script_dir"
+chmod 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/post-rewrite" "${script_dir}/handle_metadata"
 
 # Nothing is forced: a '+' here would let a bare push or fetch overwrite
 # someone else's branch, tag or note. Tags are left to git's own handling.

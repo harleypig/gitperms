@@ -33,27 +33,36 @@ Installing
 ----------
 
 Check this repository out anywhere, read `setup` (it is short), and run it
-against the top level of the repository you want to track:
+against the top of a work tree of the repository you want to track, either
+the main checkout or a linked worktree:
 
     /path/to/gitperms/setup /path/to/your/repo
 
-`setup` copies what it needs into the repository's .git/hooks, so the
-gitperms checkout is not used after that. It refuses to run if a
-post-commit, post-checkout, post-merge or post-rewrite hook already exists;
-in that case, install the pieces listed below by hand.
+`setup` copies what it needs into the repository, so the gitperms checkout
+is not used after that. It refuses to run, and changes nothing, when:
+
+  - the path is not the top of a git work tree (a subdirectory, say);
+  - core.hooksPath points outside the work tree, since other repositories
+    may share that directory: unset it or point it inside for this
+    repository;
+  - a post-commit, post-checkout, post-merge or post-rewrite hook already
+    exists. Install the pieces listed below by hand.
 
 What setup changes
 ------------------
 
-In .git/hooks it installs:
+It installs these hooks in the directory git runs hooks from: the
+repository's .git/hooks, shared by all its worktrees, or core.hooksPath if
+that is set.
 
-  handle_metadata  the tool itself
   post-commit      records a note for each new commit (--save)
   post-checkout    restores the files from the note (--set)
   post-merge       a link to post-checkout
   post-rewrite     carries notes through an amend or a rebase (--rewrite)
 
-The hooks also run in linked worktrees of the repository.
+The tool itself, handle_metadata, always goes in the main repository's
+.git/hooks, where the hooks look for it. The hooks run in every worktree of
+the repository.
 
 In the repository's config it adds three lines for the remote `origin`:
 
@@ -88,10 +97,14 @@ out as usual. To look at a commit's note:
     git notes --ref=gitperms show HEAD
 
 To restore the files from HEAD's note, or record a note by hand, from the
-top level of the repository:
+top level of the main checkout:
 
     .git/hooks/handle_metadata --set
     .git/hooks/handle_metadata --save --force
+
+In a linked worktree, where .git is a file, name the tool through git:
+
+    "$(git rev-parse --git-common-dir)/hooks/handle_metadata" --set
 
 `--force` replaces a note that is already there. `--help` lists the other
 options.
@@ -111,30 +124,35 @@ those files have the modes git's checkout gives them (a 0700 file comes back
 0755), so the fresh note alone would lose what was recorded.
 
 The post-rewrite hook fixes that. It runs `handle_metadata --rewrite amend`
-or `--rewrite rebase`, and git hands it each old and new commit. For every
-record in the old commit's note whose paths are unchanged in the new commit
-(same mode and same object in both), it carries that record across:
+or `--rewrite rebase`, and git hands it each old and new commit. A record is
+carried across when the paths it names are unchanged, meaning the same mode
+and the same object in both commits:
 
-  - after a rebase, the carried record replaces the fresh one;
-  - after an amend, the fresh record wins, because an amend does not touch
+  - After an amend, the fresh record wins, because an amend does not touch
     your files and post-commit saw exactly what you have. A carried record
     only fills in a path the fresh note has nothing for.
+  - After a rebase, a record carried from the old commit replaces the fresh
+    one.
+  - A rebased commit also takes a path's record from its parent, when that
+    parent was rewritten earlier in the same rebase and the path is the
+    same in both. This covers a commit that ends up behind a fixup moved
+    ahead of it, whose own copy of the file changed. If the old commit had
+    changed that path's record itself (0700 to 0750, say, which git cannot
+    see), its own record wins.
+  - A permission you change at an `edit` stop and amend is kept, on that
+    commit and on the commits replayed after it.
 
 A path whose content changed in the rewrite keeps its fresh record.
 
-The rebase fixes the note, not the files: they still hold the checkout's
+One case is still lost: a mode you change at an `edit` stop does not
+survive if a later fixup in the same rebase rewrites that file's content.
+The file gets the fixup's original record instead.
+
+The rebase fixes the notes, not the files: they still hold the checkout's
 modes when it finishes. Restore them before your next commit, or that
 commit's note records the wrong modes:
 
     .git/hooks/handle_metadata --set
-
-Two interactive-rebase cases can still lose a recorded permission. Both are
-tracked in https://github.com/harleypig/gitperms/issues/37:
-
-  - A commit that ends up behind a fixup moved ahead of it can record the
-    checkout's default mode, because its copy of the file has changed.
-  - A permission you change at an `edit` stop and then amend is put back to
-    the original when the rebase continues.
 
 Updating a clone set up by an older version
 -------------------------------------------
@@ -151,7 +169,9 @@ or `+refs/notes/` (or, for push, `+refs/heads/`), the clone needs updating:
     git config --get-all remote.origin.push
     git config --get-all remote.origin.fetch
 
-From the top level of the repository, copy in the current hooks and tool:
+From the top level of the main checkout, copy in the current hooks and
+tool. If core.hooksPath is set, the four post-* files go in that directory
+instead; handle_metadata always goes in .git/hooks:
 
     cp /path/to/gitperms/handle_metadata /path/to/gitperms/post-commit \
        /path/to/gitperms/post-checkout /path/to/gitperms/post-rewrite \

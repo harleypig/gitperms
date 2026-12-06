@@ -5,8 +5,8 @@ config; this file records only what is genuinely specific to gitperms.
 
 ## Versioning & tagging
 
-The global `git.md` *Versioning & tags* requires four things of a repo: the
-**method**, the **tag pattern**, the **bump policy**, and **what pushing a tag
+The git versioning guidance requires four things of a repo: the **method**,
+the **tag pattern**, the **bump policy**, and **what pushing a tag
 triggers**. All four, plus the signing posture:
 
 - **Method:** `repo` — the whole repo versions as one unit. There are no
@@ -27,9 +27,9 @@ triggers**. All four, plus the signing posture:
 - **What pushing a tag triggers: nothing, in this repo.** There is no release
   workflow, no publish step, and no artifact build — pushing a tag only
   creates the ref. That is worth stating rather than leaving unsaid, because
-  `git.md` tells the agent to treat a tag push as outward-facing and confirm
-  first; knowing that nothing fires here is what makes the confirmation cheap
-  rather than fraught.
+  the git versioning guidance tells the agent to treat a tag push as
+  outward-facing and confirm first; knowing that nothing fires here is what
+  makes the confirmation cheap rather than fraught.
 
   The real consequence is **downstream, and delayed**: pre-commit consumers
   pin `rev:` to a tag, and pre-commit clones this repo *at that tag* to run
@@ -54,9 +54,9 @@ this entry records the *intent*, not a choice already made.
 >
 > Tagging `v2.0.0` as the first tag **skips the `v0` alpha line entirely**,
 > so strict semver binds from tag one — every later breaking change needs a
-> major bump, with no loose pre-stable window to iterate in. The global
-> `git.md` *Versioning & tags* is explicit that the `0 → 1` stability crossing
-> is "a major decision in its own right" that must be "crossed on purpose,
+> major bump, with no loose pre-stable window to iterate in. The git
+> versioning guidance is explicit that the `0 → 1` stability crossing is
+> "a major decision in its own right" that must be "crossed on purpose,
 > never by accident" — and jumping straight to `v2.0.0` crosses it
 > **implicitly**, as a side effect of picking a number that reads as "the
 > successor to the pre-takeover code."
@@ -75,23 +75,45 @@ this entry records the *intent*, not a choice already made.
 > the tag is cut; do not pick a side and tag on your own judgment. When it is
 > answered, replace this block with the decision and its reasoning.
 
-## Quality assurance & tests — documents not yet written
+## No backward-compatibility obligation
 
-Neither a QA doc nor a `TESTS.md` exists yet, and neither is tracked by an
-issue of its own — recorded here so the absence reads as a known gap rather
-than an oversight.
+**Changes needed to make the concept work are acceptable, including
+breaking ones** (operator, 2026-07-31, [#22][i22]). The git-notes format,
+the `handle_metadata` CLI and the hook contract may all change when the
+alternative is keeping something that does not work. The pre-takeover code
+is preserved on the [`legacy`][legacy] branch, which is what existing users
+pin to: that branch is the compatibility story, not `master`.
 
-`qa.md` requires a repo QA doc that gives **every** QA dimension an explicit
-status (Active / Planned / Off / N/A), and a dimension with no entry is itself
-a QA defect — so today the whole doc is the defect. The repo has no CI, no
-test suite, and no formatter/linter gate; `.perlcriticrc` and `.perltidyrc` at
-the repo root are the only tool configs present. Both docs arrive with the CI
-and pre-commit baseline that [#10][i10] waits on.
+It is written down because the code alone suggests the opposite default.
+The modernization has already made two breaking decisions on this basis:
+YAML notes became JSON with no migration, and the mode-only carve-out for
+the ignore list extends to `--save`.
 
-Until they exist, a QA pass falls back down the **qa-check** discovery
-precedence: no `.claude/` QA doc and no doc-index-named one, so derive the
-pipeline from the detected tooling, and failing that run `qa.md`'s generic
-pipeline against whatever is present.
+**How it meets the versioning above.** The three surfaces this principle
+frees are the same three the bump policy puts under the compatibility
+promise, so which line the first tag starts is what decides the cost:
 
-[i10]: https://github.com/harleypig/gitperms/issues/10
+- **If the line starts at `v2.0.0`**, strict semver binds from that tag, and
+  "breaking changes are fine" becomes "breaking changes need a major bump."
+  The freedom is real, and each use of it costs a major version.
+- **If it starts at `v0.y.z`**, breaking changes stay inexpensive until
+  `1.0.0` is declared on purpose.
+
+Either way the principle does not waive the bump policy; it says a breaking
+change is allowed, and the version says that one happened.
+
+## Quality assurance & tests
+
+- **[`QA.md`][qa]** — every QA dimension with its status, the command
+  behind each active check, the checks that are never skipped, and why
+  perlcritic is gated differentially against a baseline.
+- **[`TESTS.md`][tests]** — the three test tiers and why they are split,
+  the harness that compiles `handle_metadata`'s own source for unit tests,
+  the Perl floor actually tested, tier 3's overlayfs constraint, and the
+  coverage policy.
+
 [i12]: https://github.com/harleypig/gitperms/issues/12
+[i22]: https://github.com/harleypig/gitperms/issues/22
+[legacy]: https://github.com/harleypig/gitperms/tree/legacy
+[qa]: QA.md
+[tests]: TESTS.md

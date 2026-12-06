@@ -40,6 +40,25 @@ for dir in "$hooks" "$script_dir"; do
 
 done
 
+# A core.hooksPath outside the work tree is usually one several repositories
+# share, and every one of them would then run hooks that cannot find
+# handle_metadata.
+if [ -n "$(git config core.hooksPath)" ]; then
+
+  top=$(pwd -P)
+  hooks_abs=$(CDPATH='' cd -- "$hooks" && pwd -P)
+
+  case "$hooks_abs/" in
+    "$top"/*) ;;
+    *)
+      echo "core.hooksPath is $hooks_abs, outside ${top}; other repositories may share it"
+      echo "Point core.hooksPath inside the work tree, unset it for this repository, or set up gitperms manually"
+      exit 1
+      ;;
+  esac
+
+fi
+
 if [ -e "${hooks}/post-commit" ] || [ -e "${hooks}/post-checkout" ] || [ -e "${hooks}/post-merge" ] || [ -e "${hooks}/post-rewrite" ]; then
 
   echo "One of ${hooks}/post-{commit,checkout,merge,rewrite} hooks already exist"

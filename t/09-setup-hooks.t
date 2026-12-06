@@ -317,4 +317,34 @@ subtest 'setup stops when it cannot enter the target' => sub {
 
 };
 
+subtest 'setup refuses a core.hooksPath outside the work tree' => sub {
+
+  my $repo = new_repo();
+
+  # Outside the work tree, as a hooks directory several repositories share
+  # would be.
+  my $shared = File::Spec->catdir( $repo->{ base }, 'shared-hooks' );
+
+  mkdir $shared or die "mkdir $shared: $!";
+
+  git_in( $repo, 'config', 'core.hooksPath', $shared );
+
+  my ( $out, $err, $exit ) = run_setup( $repo, $repo->{ base }, $repo->{ root } );
+
+  isnt $exit, 0, 'setup exits non-zero';
+
+  like $out, qr/\Q$shared\E.*outside/s, 'and names the path it refused';
+
+  opendir my $dh, $shared or die "opendir $shared: $!";
+  my @installed = grep { ! /\A\.\.?\z/ } readdir $dh;
+  closedir $dh;
+
+  is_deeply \@installed, [], 'nothing was installed into the shared directory';
+
+  my ( $push ) = git_in( $repo, 'config', '--get-all', 'remote.origin.push' );
+
+  is $push, '', 'and the config was not touched';
+
+};
+
 done_testing();

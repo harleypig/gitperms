@@ -1,0 +1,232 @@
+# gitperms — quality assurance
+
+The QA doc for this repository: every QA dimension, its status, and the
+command behind each one that runs. The test suite's own layout and policy
+are in [`TESTS.md`][tests]; this file says which checks exist and which do
+not.
+
+Status vocabulary: **Active** (in place, command named), **Planned** (a
+decision to build it, linked to its issue), **Off** (deliberately not done,
+with the reason), **N/A** (does not apply to a command-line tool run from
+git hooks), **Missing** (applies, nothing checks it, and nobody has decided
+whether to build it). A dimension listing more than one status has parts
+that differ, and each part says which.
+
+`./run-tests 1`, `./t/perlcritic.sh`, the dependency guard and the
+complexity run below were run on 2026-12-06 against `master` at 8bcef07, and
+passed unless the entry says otherwise. The pre-commit hooks and the
+`workflow-lint` workflow were not run for this doc; they are described from
+the configuration that adds them.
+
+## The checks that are never skipped
+
+Both of these finish in seconds, so no hurry justifies dropping them:
+
+```sh
+./run-tests 1          # tier 1: the whole host suite, about ten seconds
+./t/perlcritic.sh      # perlcritic, differential against the baseline
+```
+
+`t/perlcritic.sh` needs `perlcritic` on `PATH`, or `PERLCRITIC` naming a
+wrapper. CI's wrapper runs the digest-pinned `perl-tools` image; running the
+script through that same image locally gives the same result as CI.
+
+`.pre-commit-config.yaml` holds check-only hooks that run on every commit
+once `pre-commit install` has run in a clone: `no-commit-to-branch` for
+`master`, merge-conflict, large-file, case-conflict, symlink, shebang,
+line-ending, YAML and JSON checks, private-key detection, and a gitleaks
+scan. To run them by hand:
+
+```sh
+pre-commit run --all-files
+```
+
+## Dimensions
+
+### 1. Format — Planned (Perl), Missing (shell)
+
+- **Perl: Planned, [#10][i10].** `.perltidyrc` is the profile and nothing
+  runs it. Ten of the eleven test files checked on [#10][i10] did not match
+  it, so a perltidy hook has to land in the same change as a reformat or it
+  fails on its first run. It is a follow-up on that issue, for the
+  pre-commit configuration.
+- **Shell: Missing.** `setup`, the hooks, `run-tests` and the scripts under
+  `t/` are POSIX shell, and no formatter has been chosen or declined for
+  them.
+
+### 2. Lint — Active (Perl, workflows), Planned (shell), Missing (Markdown)
+
+- **Perl: Active.** `./t/perlcritic.sh`, and the CI job `perlcritic`.
+  Output on this run: `perlcritic: severity 4, 1 known violation(s), none
+  new`. The gate is differential; see *The perlcritic decision*, below.
+- **GitHub Actions workflows: Active.** The `workflow-lint` workflow runs
+  actionlint and zizmor when a file under `.github/workflows/` or the
+  Dependabot configuration changes ([#35][i35]). It backs no required check.
+- **Shell: Planned, [#10][i10].** A shellcheck hook is a follow-up on that
+  issue. The findings it would have reported in `setup` are tracked on
+  [#32][i32].
+- **Markdown: Missing.** `.markdownlint.json` is committed and nothing runs
+  it.
+
+### 3. Type-check — N/A
+
+Perl and POSIX shell have no static type checker in use here, and the
+project takes no dependency to add one.
+
+### 4. Code smell / complexity — Missing
+
+The `.perlcriticrc` profile carries perlcritic's complexity policies, but at
+severity 3, below the severity-4 gate, so nothing enforces them. Run once by
+hand, `perlcritic --theme complexity --severity 1 handle_metadata` reports
+`Modules::ProhibitExcessMainComplexity` and
+`Subroutines::ProhibitExcessComplexity`. No decision has been taken on
+whether to gate them.
+
+### 5. Security — Active (supply chain, secrets), Missing (SAST), N/A (audit trail)
+
+- **Supply chain: Active.** gitperms depends on nothing outside core Perl,
+  which is the point of the modernization. `t/00-compile.t` asserts that
+  every module the script imports ships with the Perl running the tests,
+  and CI's `tier1` job refuses the known former dependencies before
+  anything else runs:
+
+  ```sh
+  ! grep -nE '^\s*use\s+(Linux::|IPC::Run3|File::Touch|Unix::Mknod|YAML|Term::ReadKey)' handle_metadata
+  ```
+
+  The CI image and the actions are pinned by digest or commit, and a
+  Dependabot configuration proposes updates to both ([#35][i35]).
+  Dependabot alerts and security updates are enabled in the repository
+  settings.
+- **Secrets: Active.** GitHub secret scanning and push protection are
+  enabled, as read back from the API on 2026-12-06. Locally, the pre-commit
+  configuration runs gitleaks and private-key detection.
+- **Static analysis for security flaws: Missing.** perlcritic catches some
+  unsafe idioms, but no security-focused scan runs, and none has been
+  chosen or declined.
+- **Audit trail: N/A.** gitperms records and restores file metadata for the
+  person running git; it takes no action that has to be attributed to
+  anyone beyond what git's own history already records.
+
+### 6. Tests — Active (tier 1), Missing (tiers 2 and 3)
+
+- **Tier 1: Active.** `./run-tests 1`, and the CI job `tier1`. This run:
+  `All tests successful`, `Result: PASS`.
+- **Tiers 2 and 3: Missing.** Both runners exist and report SKIP (exit 77)
+  because neither has tests yet; no issue tracks filling them. `./run-tests`
+  with no arguments reports tiers 2 and 3 as `SKIP  runner reported nothing
+  to do`.
+
+The tier split, the harness, the Perl floor and the coverage policy are in
+[`TESTS.md`][tests].
+
+### 7. UI/UX & accessibility — N/A
+
+A command-line tool driven by git hooks; it has no interface beyond its
+options and messages.
+
+### 8. End-to-end — Active
+
+The real flow is `setup` installing the hooks into a repository, then git
+running them on commit, checkout, merge and rewrite. Tier 1 runs that flow
+end to end in throwaway repositories, including from a linked worktree, so
+`./run-tests 1` covers it.
+
+### 9. Compatibility — Missing
+
+gitperms claims to run on the Perl versions its `use 5.014` declares and to
+interoperate with git's notes, hooks and worktrees. CI tests one Perl and
+one git: whatever `ubuntu-latest` ships, recorded in the `tier1` job log.
+The tier 2 matrix that would test more is a scaffold, and a manual run on
+the oldest image it names fails; see *The Perl floor* in
+[`TESTS.md`][tests].
+
+### 10. Performance & load — Off
+
+Nothing has been measured and nothing has been reported slow. gitperms runs
+once per commit or checkout over the tracked files; revisit if a large
+repository shows a hook taking long enough to notice.
+
+### 11. Reliability & observability — N/A
+
+There is no running service to monitor. Graceful failure (a missing note,
+an unwritable file, a repository in an odd state) is a behaviour of the
+tool, and tier 1 tests it as such.
+
+### 12. Build — N/A (compile), Active (install), Planned and Missing (upgrade, uninstall)
+
+- **Compile: N/A.** The script runs in place; `t/00-compile.t` checks that
+  it and `setup` parse.
+- **Install: Active.** `setup` installing the hooks and the git
+  configuration is exercised by tier 1.
+- **Upgrade: Planned, in part, [#25][i25].** That issue tracks re-running
+  `setup` to migrate an existing clone's configuration. There is no
+  upgrade path from the legacy code and none is intended (see
+  [`CONVENTIONS.md`][conv] *No backward-compatibility obligation*).
+- **Uninstall: Missing.** No uninstall path exists, and none has been
+  decided on.
+
+### 13. Documentation — Planned (user-facing), Missing (Markdown lint)
+
+- **User-facing: Planned, [#33][i33].** The documentation phase covers the
+  `README` and a CI page; the `README` notice still describes `master` as
+  in flux.
+- **Markdown lint: Missing**, as under Lint.
+
+### 14. Code review — Active, informal
+
+A solo repository. The **Protect Master Branch** ruleset requires a pull
+request with zero approvals, squash merges only, and resolved threads, so
+every change passes through a PR that can be read; review itself is
+informal.
+
+### 15. CI — Active (jobs), Planned (required checks)
+
+- **Jobs: Active.** `.github/workflows/ci.yml` runs `perlcritic` and
+  `tier1` on every pull request and push to `master`.
+- **Required checks: Planned, [#10][i10].** The ruleset record in
+  `.github/rulesets/protect-master.json` lists `perlcritic` and `tier1` as
+  required. Whether GitHub enforces them depends on that record being
+  applied, which [#10][i10] tracks.
+
+### 16. Safety — Missing
+
+gitperms changes ownership, permission bits (setuid and setgid included),
+and immutable and append-only flags on real files, from values held in a
+git note that can arrive from a remote. No one has written down the hazards
+or the limits it must stay within.
+
+## The perlcritic decision — differential, not absolute
+
+**Decided:** perlcritic runs at `--severity 4`, and the gate fails only when
+the set of violations *changes* against `t/perlcritic.baseline`.
+
+**Why not an absolute gate.** An absolute severity-4 gate is red on the
+current code: run directly on 2026-12-06, it exits 2 with two
+`Variables::RequireLocalizedPunctuationVars` hits in `handle_metadata`.
+Those are deliberate: `$ENV{GIT_DIR}` and `$ENV{GIT_WORK_TREE}` are set for
+the process and every git child it spawns, and localising them would defeat
+the point. A check that is red from day one either wedges the branch ruleset
+once it is required or teaches everyone to ignore it.
+
+**How the differential gate works.** `t/perlcritic.sh` reduces each
+violation to `<file> <policy>`, sorted and deduplicated, and compares the
+list with the baseline. Line numbers are left out because they move on every
+edit. A violation not in the baseline fails the run as a new problem; a
+baseline entry no longer hit also fails it, so a fix has to drop its line
+from the baseline and the file cannot quietly go stale. A run in which
+perlcritic itself fails is a failure too, not an empty diff ([#32][i32]).
+Running `t/perlcritic.sh --update` rewrites the baseline, keeping its
+header.
+
+**What it costs.** The unit is policy per file, so a second occurrence of a
+policy already in the baseline passes unnoticed. Every baseline entry carries
+its reason in the file's header; an entry without one is a defect.
+
+[tests]: TESTS.md
+[conv]: CONVENTIONS.md
+[i10]: https://github.com/harleypig/gitperms/issues/10
+[i25]: https://github.com/harleypig/gitperms/issues/25
+[i32]: https://github.com/harleypig/gitperms/issues/32
+[i33]: https://github.com/harleypig/gitperms/issues/33
+[i35]: https://github.com/harleypig/gitperms/issues/35

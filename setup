@@ -19,18 +19,18 @@ if [ ! -d "$hooks" ]; then
 
 fi
 
-if [ -e "${hooks}/post-commit" -o -e "${hooks}/post-checkout" -o -e "${hooks}/post-merge" ]; then
+if [ -e "${hooks}/post-commit" -o -e "${hooks}/post-checkout" -o -e "${hooks}/post-merge" -o -e "${hooks}/post-rewrite" ]; then
 
-  echo "One of ${hooks}/post-{commit,checkout,merge} hooks already exist"
+  echo "One of ${hooks}/post-{commit,checkout,merge,rewrite} hooks already exist"
   echo "You will have to setup gitperms manually"
   exit 1
 
 fi
 
-cp "${src_dir}/post-commit" "${src_dir}/post-checkout" "$hooks"
+cp "${src_dir}/post-commit" "${src_dir}/post-checkout" "${src_dir}/post-rewrite" "$hooks"
 ln -s post-checkout "${hooks}/post-merge"
 cp "${src_dir}/handle_metadata" "$hooks"
-chmod 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/handle_metadata"
+chmod 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/post-rewrite" "${hooks}/handle_metadata"
 
 cd "$dest_dir"
 

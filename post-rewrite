@@ -1,0 +1,3 @@
+#!/bin/sh
+
+"$(git rev-parse --git-common-dir)/hooks/handle_metadata" --rewrite "$1" --quiet

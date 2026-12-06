@@ -1182,7 +1182,26 @@ sub get_note {
 
   }
 
-  %metadata = %{ JSON::PP->new->utf8->decode( $out ) };
+  # An old YAML note, or one a line-based notes merge spliced together, is
+  # not ours to restore from -- and guessing at it could set wrong modes.
+  # Refuse the whole --set before touching any file.
+
+  my $note = eval { JSON::PP->new->utf8->decode( $out ) };
+
+  if ( ! defined $note || ! note_shape_ok( $note ) ) {
+
+    my ( $commit ) = run_cmd( qw( git rev-parse --verify HEAD ) );
+
+    die "The $NOTE_NS note on commit $commit is not valid gitperms JSON.\n"
+      . "Not setting metadata; no file was changed.\n\n"
+      . "To see the note:\n\n"
+      . "  git notes --ref $NOTE_NS show $commit\n\n"
+      . "To replace it with the work tree's current permissions:\n\n"
+      . "  .git/hooks/handle_metadata --save --force\n";
+
+  }
+
+  %metadata = %{ $note };
 
   names_to_bytes( \%metadata );
 

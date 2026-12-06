@@ -62,6 +62,12 @@ if ! command -v "$PERLCRITIC" >/dev/null 2>&1; then
   exit 2
 fi
 
+work=$(mktemp -d "${TMPDIR:-/tmp}/perlcritic.XXXXXX") || exit 2
+
+# A signal does not run the EXIT trap in sh, so turn each into an exit.
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
 actual=$(current_violations)
 
 if [ "${1:-}" = '--update' ]; then
@@ -97,11 +103,9 @@ echo '  - lines are violations that have gone away (drop them from the baseline)
 echo '  + lines are NEW violations (fix them)' >&2
 echo >&2
 
-printf '%s\n' "$expected" > /tmp/perlcritic-expected.$$
-printf '%s\n' "$actual"   > /tmp/perlcritic-actual.$$
+printf '%s\n' "$expected" > "$work/expected"
+printf '%s\n' "$actual"   > "$work/actual"
 
-diff -u /tmp/perlcritic-expected.$$ /tmp/perlcritic-actual.$$ >&2
-
-rm -f /tmp/perlcritic-expected.$$ /tmp/perlcritic-actual.$$
+diff -u "$work/expected" "$work/actual" >&2
 
 exit 1

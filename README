@@ -1,56 +1,267 @@
-================================================================================
-NOTICE: this project is being brought up to date (2026-07)
+gitperms
+========
 
-gitperms had not been touched since 2014, and it no longer works on current
-systems. It is being modernized on master.
+Git records a file's content and whether it is executable, and nothing else.
+gitperms records the rest of a tracked file's metadata in a git note on each
+commit, and puts it back when you check that commit out:
 
-  If you are using gitperms today, pin to the `legacy` branch:
+  - the full permission bits, including setuid, setgid and sticky
+  - owner and group
+  - access and modification times
+  - ext2-style attribute flags (the ones chattr(1) sets)
+  - hard links between tracked files
+  - device files and fifos
+  - the SELinux context, restored with restorecon(8) when SELinux is
+    enforcing
 
-      https://github.com/harleypig/gitperms/tree/legacy
+The notes live under `refs/notes/gitperms`, so they travel with the
+repository when you push and fetch.
 
-  That branch is the code exactly as it stood before this work began.
+Status
+------
 
-Why it is broken
+gitperms needs only git and Perl 5.14 or later, with no modules beyond
+those Perl ships with, and it runs on Linux.
+
+Notes are stored as JSON. Notes in the YAML format that the earlier code
+wrote are not read, and there is no conversion: checking out a commit whose
+note is YAML prints a JSON error and restores nothing. The earlier,
+YAML-based code is kept on the `legacy` branch:
+
+    https://github.com/harleypig/gitperms/tree/legacy
+
+Installing
+----------
+
+Clone this repository anywhere, read `setup` (it is short), and run it
+against the top of a working tree of the repository you want to track,
+either the main checkout or a linked worktree:
+
+    /path/to/gitperms/setup /path/to/your/repo
+
+`setup` copies what it needs into the repository, so your gitperms clone is
+not needed after that. It refuses to run, and changes nothing, when:
+
+  - the path is not the top of a working tree (a subdirectory, say);
+  - `core.hooksPath` points outside the working tree, where other
+    repositories may share it (unset it, or point it inside, for this
+    repository);
+  - a `post-commit`, `post-checkout`, `post-merge` or `post-rewrite` hook
+    already exists.
+
+When hooks already exist, add gitperms to them by hand. Each gitperms hook
+is a one-line script that calls `handle_metadata`. Step 1 of "Updating an
+earlier install" shows where each file goes, but its `cp` replaces existing
+hooks, so copy those lines into your own hooks instead. Then add the three
+config lines shown in the next section.
+
+What setup changes
+------------------
+
+`setup` installs these hooks in the directory git runs hooks from: the
+repository's `.git/hooks`, shared by all its linked worktrees, or
+`core.hooksPath` if that is set.
+
+  post-commit      records a note for each new commit (--save)
+  post-checkout    restores the files from the note (--set)
+  post-merge       a link to post-checkout
+  post-rewrite     carries notes through an amend or a rebase (--rewrite)
+
+The tool itself, `handle_metadata`, always goes in the main repository's
+`.git/hooks`, where the hooks look for it. The hooks run in the main
+checkout and in every linked worktree.
+
+In the repository's config it adds three lines for the remote `origin`:
+
+    git config --add remote.origin.push  HEAD
+    git config --add remote.origin.push  refs/notes/gitperms:refs/notes/gitperms
+    git config --add remote.origin.fetch refs/notes/gitperms:refs/notes/gitperms
+
+So a plain `git push` sends the branch you are on together with the notes,
+and a plain `git fetch` brings in other people's notes. Nothing is forced:
+no line starts with `+`, so neither command can overwrite a branch, a tag or
+a note that someone else wrote. These settings have costs you should know
+about:
+
+  - A plain `git push` publishes the branch you are on even when it has no
+    upstream yet. Git's default would refuse.
+  - A plain `git push` from a detached HEAD fails with "not a full refname"
+    and pushes nothing.
+  - A plain push does not send tags. Use `git push --tags` or
+    `git push --follow-tags`. Fetch picks tags up the way git normally does.
+  - When your notes and the remote's have diverged, push and fetch both
+    exit 1 until you merge them. The branch itself is still pushed; only
+    the notes are refused. See "When push or fetch refuses the notes".
+
+Only `refs/notes/gitperms` travels. Any other notes namespace is not pushed
+or fetched by these lines.
+
+Using it
+--------
+
+Once the hooks are in, there is nothing to run: commit as usual, and check
+out as usual. To look at a commit's note:
+
+    git notes --ref=gitperms show HEAD
+
+From the top level of the main checkout, restore the files from HEAD's
+note, or record a note by hand:
+
+    .git/hooks/handle_metadata --set
+    .git/hooks/handle_metadata --save --force
+
+In a linked worktree, where `.git` is a file, name the tool through git:
+
+    "$(git rev-parse --git-common-dir)/hooks/handle_metadata" --set
+
+`--force` replaces a note that is already there. `--help` lists the other
+options.
+
+Saving and restoring both skip a file with uncommitted changes to its
+content: it is work in progress, and not gitperms' to record or overwrite.
+A file whose only change is its mode is not skipped, since repairing that
+is what the tool is for. Restoring an owner or group you do not belong to
+needs root; without it gitperms warns and carries on with the rest.
+
+Amend and rebase
 ----------------
 
-gitperms depends on Linux::Ext2::Attributes, which no longer builds. The
-kernel header it needs, <linux/ext2_fs.h>, was removed from the Linux UAPI
-years ago (those flags now live in <linux/fs.h> as FS_*_FL). Because that
-module cannot install, the script fails to start on any current distribution.
+An amend or a rebase makes new commits, and the `post-commit` hook writes a
+fresh note for each from the files as they are on disk. During a rebase
+those files have the modes git's checkout gives them (a 0700 file comes back
+0755), so the fresh note alone would lose what was recorded.
 
-The SELinux check reads /selinux/enforce, a path modern distributions replaced
-with /sys/fs/selinux/enforce, so that feature is silently inert as well.
+The `post-rewrite` hook fixes that. It runs `handle_metadata --rewrite
+amend` or `--rewrite rebase`, and git hands it each old and new commit.
 
-What is changing on master
---------------------------
+A note holds one record per file; hard-linked files share one record that
+names each of their paths. A record from the old commit's note is carried
+across when every path it names is unchanged, meaning the same mode and the
+same object in both commits. A path whose content changed in the rewrite
+keeps its fresh record. Which record wins depends on the rewrite:
 
-  - All CPAN dependencies replaced with core Perl -- the goal is zero
-    dependencies. Extended attributes move to a core ioctl call.
+  - After an amend, the fresh record wins, because an amend does not touch
+    your files and `post-commit` saw exactly what you have. A carried
+    record only fills in a path the fresh note has nothing for.
+  - After a rebase, a record carried from the old commit replaces the fresh
+    one.
+  - A rebased commit also takes a path's record from its parent, when that
+    parent was rewritten earlier in the same rebase and the path is the
+    same in both. This covers a fixup moved ahead of a later commit: the
+    later commit's copy of the file then differs from the copy it had
+    before, so its own old record no longer matches, and the record comes
+    from the squashed commit before it instead. If the old commit had
+    changed that path's record itself (0700 to 0750, say, which git cannot
+    see), its own record wins.
+  - A permission you change at an `edit` stop and amend is kept, on that
+    commit and on the commits replayed after it.
 
-  - The git-notes format changes from YAML to JSON. THIS IS NOT BACKWARD
-    COMPATIBLE: notes written by the legacy version will not be readable by
-    the new one, and there is no migration path. This is deliberate.
+One case is not covered: a mode you change at an `edit` stop does not
+survive if a later fixup in the same rebase rewrites that file's content.
+The file gets the fixup's original record instead.
 
-  - Several long-standing bugs are being fixed, including a broken fetch
-    refspec in `setup` (it wrote "regs/tags/*" instead of "refs/tags/*", so
-    tags were never fetched) and metadata being silently orphaned whenever
-    history is rewritten by rebase or commit --amend.
+The rebase fixes the notes, not the files: the files still hold the
+checkout's modes when it finishes. Restore them before your next commit, or
+that commit's note records the wrong modes. From the top level of the main
+checkout:
 
-Until that work lands, master is in flux. Use `legacy`.
+    .git/hooks/handle_metadata --set
 
-================================================================================
+Updating an earlier install
+---------------------------
 
-Check this repository out somewhere in your development environment.
+Running `setup` again does not update an install, because it refuses once
+the hooks exist. An install made by an earlier `setup` can need one or both
+of these steps; each starts with a check, run from the top level of the
+main checkout.
 
-Comments and submissions welcome.
+Step 1: the hooks and the tool. An install made before the `post-rewrite`
+hook existed lacks it, and its other hooks and `handle_metadata` are out of
+date too. It needs this step if the check prints `missing`:
 
-!!! PLEASE REVIEW setup !!!
+    test -e "$(git rev-parse --git-path hooks)/post-rewrite" || echo missing
 
-This setup script works for me in my own development environment.  Please, please double check it to make sure it works for you.
+Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
+tool. The hooks go in the directory git runs hooks from, which is
+`.git/hooks` unless `core.hooksPath` is set; `handle_metadata` always goes
+in `.git/hooks`:
 
-If you're happy with it, run it like so:
+    hooks=$(git rev-parse --git-path hooks)
+    cp /path/to/gitperms/post-commit /path/to/gitperms/post-checkout \
+       /path/to/gitperms/post-rewrite "$hooks"/
+    ln -sf post-checkout "$hooks"/post-merge
+    cp /path/to/gitperms/handle_metadata .git/hooks/
+    chmod 0755 "$hooks"/post-commit "$hooks"/post-checkout \
+       "$hooks"/post-rewrite .git/hooks/handle_metadata
 
-setup /path/to/top/level/git/repo
+Run the check again; it should print nothing.
+
+Step 2: the remote settings. An earlier `setup` forced every push and
+fetch: a plain `git push` force-pushed every local branch and tag, and a
+plain `git fetch` could overwrite notes you had not pushed. The install
+needs this step if either of these prints a line starting with
+`+refs/tags/` or `+refs/notes/` (or, for push, `+refs/heads/`):
+
+    git config --get-all remote.origin.push
+    git config --get-all remote.origin.fetch
+
+Replace the old settings. The first command removes every push line for
+origin, so add back any of your own that you want to keep. The second
+removes only the old tag and notes fetch lines and keeps git's own:
+
+    git config --unset-all remote.origin.push
+    git config --unset-all remote.origin.fetch '^\+refs/(tags|notes)/'
+    git config --add remote.origin.push  HEAD
+    git config --add remote.origin.push  refs/notes/gitperms:refs/notes/gitperms
+    git config --add remote.origin.fetch refs/notes/gitperms:refs/notes/gitperms
+
+Run the two `--get-all` commands again: push should show `HEAD` and the
+notes line, and fetch should show git's `+refs/heads/*` line and the notes
+line, with no other `+`.
+
+When push or fetch refuses the notes
+------------------------------------
+
+If someone pushed notes you have not fetched while you made notes of your
+own, the two have diverged. Push says "rejected ... refs/notes/gitperms
+(fetch first)", fetch says "rejected ... (non-fast-forward)", and both
+exit 1. Nothing is overwritten; you merge them.
+
+Fetch the remote notes into a ref of their own (the empty `--refmap=` stops
+git also trying the refused update), then merge:
+
+    git fetch --refmap= origin refs/notes/gitperms:refs/notes/gitperms-origin
+    git notes --ref=gitperms merge refs/notes/gitperms-origin
+
+If the two sides noted different commits, the merge finishes on its own.
+If both noted the same commit, it stops with a conflict for each such
+commit. Either settle every conflict the same way, or resolve each one by
+hand.
+
+To settle them all the same way, abort the stopped merge and run it again
+with a strategy. `ours` keeps your note and `theirs` takes the remote's,
+for every commit both sides noted; the other notes merge as before:
+
+    git notes --ref=gitperms merge --abort
+    git notes --ref=gitperms merge -s ours   refs/notes/gitperms-origin
+    git notes --ref=gitperms merge -s theirs refs/notes/gitperms-origin
+
+Run one of the last two, not both.
+
+To resolve by hand, edit each file git names under
+`.git/NOTES_MERGE_WORKTREE` into one valid JSON note, then run:
+
+    git notes --ref=gitperms merge --commit
+
+Either way, then clean up and push:
+
+    git update-ref -d refs/notes/gitperms-origin
+    git push
+
+Do not use the `union` or `cat_sort_uniq` strategies, and do not set
+`notes.mergeStrategy` to either. They join the two notes line by line,
+which is fine for text and wrong for a JSON note: the result is not valid
+JSON, and every checkout of that commit then fails to restore anything.
 
 Access times are best-effort
 ----------------------------
@@ -81,3 +292,9 @@ the snapshot time, an older read, or a value that was never updated at all.
 Treat a restored atime as a hint, not as a record of when the file was last
 read. gitperms does not try to correct for this. The mtime is not affected
 and is recorded and restored as it was.
+
+Contributing
+------------
+
+Comments and submissions are welcome at
+https://github.com/harleypig/gitperms/issues.

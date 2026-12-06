@@ -132,8 +132,10 @@ tier3_available() {
 run_tier1() {
 
   # -I t/lib rather than -l: the helpers live beside the tests, not in a
-  # distribution lib/.
-  ( cd -- "$here" && prove -I t/lib "$@" t )
+  # distribution lib/. --directives prints each skipped or TODO result,
+  # which prove otherwise hides behind a bare "ok", so a log shows whether
+  # a check actually ran.
+  ( cd -- "$here" && prove --directives -I t/lib "$@" t )
 
 }
 

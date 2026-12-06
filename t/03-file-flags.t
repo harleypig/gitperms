@@ -119,7 +119,7 @@ my $set_file_flags = $pkg->can( 'set_file_flags' );
 
 my $supported = defined $get_file_flags->( $plain );
 
-diag 'FS_IOC_GETFLAGS is not supported here (tmpfs and overlayfs do not implement it)'
+diag 'FS_IOC_GETFLAGS is not supported here (overlayfs and older kernels\' tmpfs do not implement it)'
   if !$supported;
 
 SKIP: {
@@ -191,9 +191,9 @@ SKIP: {
 
 #-------------------------------------------------------------------------------
 # The restore path. FS_IOC_SETFLAGS is unsupported on overlayfs (Docker's
-# default storage driver) and on tmpfs, and the owner-settable flags are the
-# only ones reachable without CAP_LINUX_IMMUTABLE, so this is skipped rather
-# than assumed. The privileged variants belong to tier 3.
+# default storage driver) and on older kernels' tmpfs, and the owner-settable
+# flags are the only ones reachable without CAP_LINUX_IMMUTABLE, so this is
+# skipped rather than assumed. The privileged variants belong to tier 3.
 
 SKIP: {
 

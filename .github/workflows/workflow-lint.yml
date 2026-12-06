@@ -1,0 +1,73 @@
+name: Workflow lint
+
+# Lints the workflow layer whenever it changes. The paths filter is safe
+# because this workflow backs no required check: a run that never starts
+# blocks nothing.
+#
+# Both tools run from images pinned by tag and digest, with no network, so a
+# run reads nothing but the checkout. zizmor runs offline, which drops its
+# online audits (known-vulnerable-actions among them).
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Same shape as ci.yml: pull requests cancel stale runs, nothing else does.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+
+  workflow-lint:
+    name: workflow-lint
+    runs-on: ubuntu-latest
+    # No run history when this was written. Locally (2026-12-06) both images
+    # pull in seconds and each tool finishes in under one; re-measure from
+    # this job's own runs if it ever comes near the limit.
+    timeout-minutes: 5
+
+    # Pinned by tag and digest. Dependabot cannot see an image named here, so
+    # these are bumped by hand.
+    env:
+      ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+      ZIZMOR: ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pulled in their own step so the lint steps below need no network.
+      - name: Pull the lint images
+        timeout-minutes: 3
+        run: |
+          docker pull --quiet "$ACTIONLINT"
+          docker pull --quiet "$ZIZMOR"
+
+      - name: actionlint
+        timeout-minutes: 2
+        run: |
+          docker run --rm --network none \
+            --volume "$GITHUB_WORKSPACE:/repo:ro" --workdir /repo \
+            "$ACTIONLINT" -color
+
+      - name: zizmor (offline)
+        timeout-minutes: 2
+        run: |
+          docker run --rm --network none \
+            --volume "$GITHUB_WORKSPACE:/src:ro" --workdir /src \
+            "$ZIZMOR" --offline --no-progress --format github .

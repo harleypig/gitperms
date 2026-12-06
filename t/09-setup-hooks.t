@@ -91,6 +91,41 @@ sub add_worktree {
 }
 
 #-------------------------------------------------------------------------------
+# Runs setup on $dest from $cwd. Returns ( $out, $err, $exit ).
+
+sub run_setup {
+
+  my ( $repo, $cwd, $dest ) = @_;
+
+  my ( $out, $err, $status ) = capture_in( $cwd, $repo->{ env }, '/bin/sh', $setup, $dest );
+
+  return ( $out, $err, $status >> 8 );
+
+}
+
+#-------------------------------------------------------------------------------
+# Commits a new 0600 file from $dir and returns the note left on HEAD there.
+
+sub commit_secret_in {
+
+  my ( $repo, $dir, $name ) = @_;
+
+  my $file = File::Spec->catfile( $dir, $name );
+
+  open my $fh, '>', $file or die "create $file: $!";
+  print { $fh } "$name\n";
+  close $fh or die "close $file: $!";
+
+  chmod 0600, $file;
+
+  git_in( $repo, '-C', $dir, 'add', $name );
+  git_in( $repo, '-C', $dir, 'commit', '--quiet', '-m', "add $name" );
+
+  return note_in( $repo, $dir );
+
+} ## end sub commit_secret_in
+
+#-------------------------------------------------------------------------------
 
 subtest 'setup installs the hooks and the script' => sub {
 
@@ -171,6 +206,144 @@ subtest 'a merge in a linked worktree restores modes' => sub {
   unlike $err, qr/not found/, 'and no hook complained of a missing path';
 
   is mode_of( File::Spec->catfile( $linked, 'later' ) ), '0600', 'post-merge restored the recorded 0600 mode';
+
+};
+
+subtest 'setup run on a linked worktree installs into the shared hooks' => sub {
+
+  my $repo = new_repo();
+
+  write_file( $repo, 'seed', "seed\n" );
+  commit_all( $repo, 'seed' );
+
+  my ( $linked ) = add_worktree( $repo );
+
+  my ( $out, $err, $exit ) = run_setup( $repo, $repo->{ base }, $linked );
+
+  is $exit, 0, 'setup accepts a linked worktree, where .git is a file'
+    or diag "$out$err";
+
+  my $hooks = File::Spec->catdir( $repo->{ root }, '.git', 'hooks' );
+
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite handle_metadata ) ) {
+    ok -x File::Spec->catfile( $hooks, $name ), "$name is in the main repository's hooks";
+  }
+
+  like commit_secret_in( $repo, $linked, 'wt-secret' ), qr/"wt-secret"/, 'a commit in the linked worktree is recorded';
+
+};
+
+subtest 'setup installs the hooks into core.hooksPath when it is set' => sub {
+
+  my $repo = new_repo();
+
+  my $custom = File::Spec->catdir( $repo->{ root }, 'githooks' );
+
+  mkdir $custom or die "mkdir $custom: $!";
+
+  # Relative, as git takes it: from the top of the work tree.
+  git_in( $repo, 'config', 'core.hooksPath', 'githooks' );
+
+  my ( $out, $err, $exit ) = run_setup( $repo, $repo->{ base }, $repo->{ root } );
+
+  is $exit, 0, 'setup succeeds'
+    or diag "$out$err";
+
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite ) ) {
+    ok -x File::Spec->catfile( $custom, $name ), "$name is in core.hooksPath";
+  }
+
+  ok ! -e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ),
+    'and not in .git/hooks, which git would never run';
+
+  # The hooks look for the script in the common directory, whatever
+  # core.hooksPath says.
+  ok -x File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'handle_metadata' ),
+    'handle_metadata is where the hooks look for it';
+
+  like commit_secret_in( $repo, $repo->{ root }, 'secret' ), qr/"secret"/, 'a commit is recorded through the relocated hooks';
+
+};
+
+subtest 'setup refuses a directory that is not the top of a work tree' => sub {
+
+  my $repo = new_repo();
+
+  my $sub = File::Spec->catdir( $repo->{ root }, 'sub' );
+
+  mkdir $sub or die "mkdir $sub: $!";
+
+  my ( $out, undef, $exit ) = run_setup( $repo, $repo->{ base }, $sub );
+
+  isnt $exit, 0, 'a subdirectory of a work tree is refused';
+
+  like $out, qr/not the top of a git work tree/, 'and setup says why';
+
+  ok ! -e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ),
+    'nothing was installed into the enclosing repository';
+
+  my $plain = File::Spec->catdir( $repo->{ base }, 'plain' );
+
+  mkdir $plain or die "mkdir $plain: $!";
+
+  ( undef, undef, $exit ) = run_setup( $repo, $repo->{ base }, $plain );
+
+  isnt $exit, 0, 'a directory in no repository is refused';
+
+};
+
+subtest 'setup stops when it cannot enter the target' => sub {
+
+  plan skip_all => 'running as root, which ignores directory permissions'
+    if $> == 0;
+
+  # The caller stands in one repository and names another it cannot enter.
+  my $caller = new_repo( name => 'caller' );
+  my $target = new_repo( name => 'target' );
+
+  chmod 0600, $target->{ root };
+
+  my ( undef, undef, $exit ) = run_setup( $caller, $caller->{ root }, $target->{ root } );
+
+  chmod 0755, $target->{ root };
+
+  isnt $exit, 0, 'setup exits non-zero';
+
+  ok ! -e File::Spec->catfile( $caller->{ root }, '.git', 'hooks', 'post-commit' ), "no hooks went into the caller's repository";
+
+  my ( $push ) = git_in( $caller, 'config', '--get-all', 'remote.origin.push' );
+
+  is $push, '', "and the caller's config was not touched";
+
+};
+
+subtest 'setup refuses a core.hooksPath outside the work tree' => sub {
+
+  my $repo = new_repo();
+
+  # Outside the work tree, as a hooks directory several repositories share
+  # would be.
+  my $shared = File::Spec->catdir( $repo->{ base }, 'shared-hooks' );
+
+  mkdir $shared or die "mkdir $shared: $!";
+
+  git_in( $repo, 'config', 'core.hooksPath', $shared );
+
+  my ( $out, $err, $exit ) = run_setup( $repo, $repo->{ base }, $repo->{ root } );
+
+  isnt $exit, 0, 'setup exits non-zero';
+
+  like $out, qr/\Q$shared\E.*outside/s, 'and names the path it refused';
+
+  opendir my $dh, $shared or die "opendir $shared: $!";
+  my @installed = grep { ! /\A\.\.?\z/ } readdir $dh;
+  closedir $dh;
+
+  is_deeply \@installed, [], 'nothing was installed into the shared directory';
+
+  my ( $push ) = git_in( $repo, 'config', '--get-all', 'remote.origin.push' );
+
+  is $push, '', 'and the config was not touched';
 
 };
 

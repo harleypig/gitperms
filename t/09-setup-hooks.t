@@ -123,7 +123,7 @@ sub commit_secret_in {
 
   return note_in( $repo, $dir );
 
-}
+} ## end sub commit_secret_in
 
 #-------------------------------------------------------------------------------
 
@@ -229,8 +229,7 @@ subtest 'setup run on a linked worktree installs into the shared hooks' => sub {
     ok -x File::Spec->catfile( $hooks, $name ), "$name is in the main repository's hooks";
   }
 
-  like commit_secret_in( $repo, $linked, 'wt-secret' ), qr/"wt-secret"/,
-    'a commit in the linked worktree is recorded';
+  like commit_secret_in( $repo, $linked, 'wt-secret' ), qr/"wt-secret"/, 'a commit in the linked worktree is recorded';
 
 };
 
@@ -254,7 +253,7 @@ subtest 'setup installs the hooks into core.hooksPath when it is set' => sub {
     ok -x File::Spec->catfile( $custom, $name ), "$name is in core.hooksPath";
   }
 
-  ok !-e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ),
+  ok ! -e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ),
     'and not in .git/hooks, which git would never run';
 
   # The hooks look for the script in the common directory, whatever
@@ -262,8 +261,7 @@ subtest 'setup installs the hooks into core.hooksPath when it is set' => sub {
   ok -x File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'handle_metadata' ),
     'handle_metadata is where the hooks look for it';
 
-  like commit_secret_in( $repo, $repo->{ root }, 'secret' ), qr/"secret"/,
-    'a commit is recorded through the relocated hooks';
+  like commit_secret_in( $repo, $repo->{ root }, 'secret' ), qr/"secret"/, 'a commit is recorded through the relocated hooks';
 
 };
 
@@ -281,7 +279,7 @@ subtest 'setup refuses a directory that is not the top of a work tree' => sub {
 
   like $out, qr/not the top of a git work tree/, 'and setup says why';
 
-  ok !-e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ),
+  ok ! -e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ),
     'nothing was installed into the enclosing repository';
 
   my $plain = File::Spec->catdir( $repo->{ base }, 'plain' );
@@ -311,8 +309,7 @@ subtest 'setup stops when it cannot enter the target' => sub {
 
   isnt $exit, 0, 'setup exits non-zero';
 
-  ok !-e File::Spec->catfile( $caller->{ root }, '.git', 'hooks', 'post-commit' ),
-    "no hooks went into the caller's repository";
+  ok ! -e File::Spec->catfile( $caller->{ root }, '.git', 'hooks', 'post-commit' ), "no hooks went into the caller's repository";
 
   my ( $push ) = git_in( $caller, 'config', '--get-all', 'remote.origin.push' );
 

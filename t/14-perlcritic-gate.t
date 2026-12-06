@@ -31,7 +31,7 @@ sub baseline_entries {
 
   open my $fh, '<', $baseline or die "open $baseline: $!";
 
-  my @entries = grep { !/\A#/ && /\S/ } <$fh>;
+  my @entries = grep { ! /\A#/ && /\S/ } <$fh>;
 
   close $fh or die "close $baseline: $!";
 
@@ -81,7 +81,7 @@ sub fake_perlcritic {
 
   return write_script( $dir, 'perlcritic', "cat '$out'\ncat '$err' >&2\nexit $opt{ exit }\n" );
 
-}
+} ## end sub fake_perlcritic
 
 #-------------------------------------------------------------------------------
 # Runs the gate with $tool as PERLCRITIC. Returns ( $out, $err, $exit ).
@@ -141,11 +141,11 @@ subtest 'a mismatch is diffed through files under TMPDIR, then removed' => sub {
 
   for my $file ( @files ) {
     like $file, qr/\A\Q$tmp\E\//, "$file is under TMPDIR";
-    ok !-e $file, '...and is gone afterwards';
+    ok ! -e $file, '...and is gone afterwards';
   }
 
   opendir my $dh, $tmp or die "opendir $tmp: $!";
-  my @left = grep { !/\A\.\.?\z/ } readdir $dh;
+  my @left = grep { ! /\A\.\.?\z/ } readdir $dh;
   closedir $dh;
 
   is_deeply \@left, [], 'TMPDIR is left as it was found';

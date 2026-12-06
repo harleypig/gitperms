@@ -34,8 +34,8 @@ chmod 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/handle_meta
 
 cd "$dest_dir"
 
-git config --add remote.origin.fetch '+refs/tags/*:refs/tags/*'
-git config --add remote.origin.fetch '+refs/notes/*:refs/notes/*'
-git config --add remote.origin.push '+refs/heads/*:refs/heads/*'
-git config --add remote.origin.push '+refs/tags/*:refs/tags/*'
-git config --add remote.origin.push '+refs/notes/*:refs/notes/*'
+# Nothing is forced: a '+' here would let a bare push or fetch overwrite
+# someone else's branch, tag or note. Tags are left to git's own handling.
+git config --add remote.origin.push 'HEAD'
+git config --add remote.origin.push 'refs/notes/gitperms:refs/notes/gitperms'
+git config --add remote.origin.fetch 'refs/notes/gitperms:refs/notes/gitperms'

@@ -6,6 +6,10 @@
 #   #4 - setuid and setgid bits come back from a note
 #   #3 - a user-settable attribute flag is recorded as itself, not as 0, and
 #        comes back from the note
+#
+# Both are privileged restores, which --set applies only when the local git
+# config sets gitperms.restorePrivileged (#46), so each repository here sets
+# it. t/20-privileged-opt-in.t covers the default without it.
 
 ## no critic qw( ValuesAndExpressions::ProhibitLeadingZeros Lax::ProhibitLeadingZeros::ExceptChmod )
 
@@ -21,7 +25,7 @@ use File::Temp qw( tempdir );
 use JSON::PP   ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture git_available new_repo write_file commit_all run_script note_for_head );
+use GitPerms::Test::Repo    qw( capture git_available git_in new_repo write_file commit_all run_script note_for_head );
 
 plan skip_all => 'git is not available'
   if ! git_available();
@@ -119,6 +123,8 @@ subtest 'setuid and setgid survive a restore' => sub {
   plan skip_all => 'setuid/setgid cannot be set on this filesystem'
     if mode_of( $setuid ) ne '4755' || mode_of( $setgid ) ne '2755';
 
+  git_in( $repo, qw( config gitperms.restorePrivileged true ) );
+
   commit_all( $repo, 'initial' );
 
   my $result = run_script( $repo, ['--save'] );
@@ -165,6 +171,8 @@ subtest 'a user-settable attribute flag round-trips through a note' => sub {
   my $set_file_flags = $pkg->can( 'set_file_flags' );
 
   my $repo = new_repo();
+
+  git_in( $repo, qw( config gitperms.restorePrivileged true ) );
 
   my $flagged = write_file( $repo, 'flagged', "flagged\n" );
   my $plain   = write_file( $repo, 'plain',   "plain\n" );

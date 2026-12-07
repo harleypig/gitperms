@@ -11,8 +11,8 @@
 # - perltidy: ten of the test files do not match .perltidyrc, so the hook
 #   would fail on its first run. Adding it means reformatting those files in
 #   the same change (issue 10).
-# - shellcheck: `setup` has open findings (issue 32), and adding the hook
-#   means fixing them in the same change.
+# - shellcheck: info-level notes remain on run-tests and the tier runners;
+#   adding the hook means settling them in the same change (issue 10).
 # - check-shebang-scripts-are-executable: the test files under t/ carry a
 #   `#!/usr/bin/env perl` line but are run through `prove`, not executed,
 #   and are committed without the executable bit. Whether they should be

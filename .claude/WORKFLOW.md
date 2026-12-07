@@ -118,7 +118,7 @@ appears and would take it as set.
 | A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#10][i10] |
 | A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#10][i10] |
 | The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | [#10][i10] |
-| A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | `v2.0.0` being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
+| A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | The first release tag (`v0.1.0`) being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
 
 **Rejected, not deferred: the merge-finalization sentinel** (operator,
 2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's

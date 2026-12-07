@@ -71,7 +71,7 @@ sub special_bits_repo {
 
 #-------------------------------------------------------------------------------
 
-subtest 'without the setting, special bits are recorded and not restored' => sub {
+subtest 'without the setting, a note cannot add special bits' => sub {
 
   my ( $repo, $setuid, $sticky ) = special_bits_repo()
     or plan skip_all => 'setuid or sticky bits cannot be set on this filesystem';
@@ -87,7 +87,7 @@ subtest 'without the setting, special bits are recorded and not restored' => sub
 
   like $result->{ stderr }, qr/records setuid, setgid or sticky bits, which were not applied/, 'the run says what it left out';
 
-  like $result->{ stderr }, qr/git config \Q$KEY\E true/, '...and names the setting';
+  like $result->{ stderr }, qr/git config --local \Q$KEY\E true/, '...and names the setting';
 
   my @said = $result->{ stderr } =~ /not applied/g;
 
@@ -96,6 +96,40 @@ subtest 'without the setting, special bits are recorded and not restored' => sub
   my $quiet = run_script( $repo, [ '--set', '--quiet' ] );
 
   is $quiet->{ stderr }, q{}, '--quiet says nothing';
+
+};
+
+#-------------------------------------------------------------------------------
+
+subtest 'without the setting, a note cannot remove special bits either' => sub {
+
+  my $repo = new_repo();
+
+  my $file = write_file( $repo, 'tool', "#!/bin/sh\n" );
+
+  chmod 0755, $file or die "chmod: $!";
+
+  commit_all( $repo, 'initial' );
+
+  run_script( $repo, ['--save'] );
+
+  # The bits arrive after the note was saved: the note says 0755.
+  chmod 02750, $file or die "chmod: $!";
+
+  plan skip_all => 'setgid cannot be set on this filesystem'
+    if mode_of( $file ) ne '2750';
+
+  my $result = run_script( $repo, ['--set'] );
+
+  is $result->{ exit }, 0, '--set exits 0';
+
+  is mode_of( $file ), '2755', 'the file keeps its setgid bit and takes the low nine from the note';
+
+  unlike $result->{ stderr }, qr/not applied/, 'nothing is reported withheld';
+
+  run_script( $repo, [ '--save', '--force' ] );
+
+  like note_for_head( $repo ), qr/"chmod" : "2755"/, 'the next --save records the bit the file kept';
 
 };
 
@@ -121,21 +155,34 @@ subtest 'with the setting, special bits are restored' => sub {
 
 #-------------------------------------------------------------------------------
 
-subtest 'the setting is read from any git config scope, as a boolean' => sub {
+subtest "the setting is read only from the repository's own config, as a boolean" => sub {
 
   for my $case (
-    [ 'false, locally', [ 'config', $KEY, 'false' ],            '0755' ],
-    [ 'yes, locally',   [ 'config', $KEY, 'yes' ],              '4755' ],
-    [ 'true, globally', [ 'config', '--global', $KEY, 'true' ], '4755' ],
-    [ 'not a boolean',  [ 'config', $KEY, 'maybe' ],            '0755' ],
+    [ 'false, locally', [ [ 'config', $KEY, 'false' ] ], '0755' ],
+    [ 'yes, locally',   [ [ 'config', $KEY, 'yes' ] ],   '4755' ],
+    [ 'not a boolean',  [ [ 'config', $KEY, 'maybe' ] ], '0755' ],
+    [ 'true, globally', [ [ 'config', '--global', $KEY, 'true' ] ], '0755' ],
+    [ 'true, per worktree',
+      [ [ 'config', 'extensions.worktreeConfig', 'true' ], [ 'config', '--worktree', $KEY, 'true' ] ], '4755'
+    ],
+    [ 'true, in a file the local config includes', [ [ 'config', 'include.path', 'included.cfg' ] ], '0755' ],
   ) {
 
-    my ( $label, $config, $want ) = @$case;
+    my ( $label, $configs, $want ) = @$case;
 
     my ( $repo, $setuid ) = special_bits_repo()
       or plan skip_all => 'setuid bits cannot be set on this filesystem';
 
-    git_in( $repo, @$config );
+    # include.path is relative to the config file that names it.
+    if ( $label =~ /includes/ ) {
+
+      open my $fh, '>', File::Spec->catfile( $repo->{ root }, '.git', 'included.cfg' ) or die "write: $!";
+      print { $fh } "[gitperms]\n\trestorePrivileged = true\n";
+      close $fh;
+
+    }
+
+    git_in( $repo, @$_ ) for @$configs;
 
     my $result = run_script( $repo, [ '--set', '--quiet' ] );
 
@@ -145,6 +192,15 @@ subtest 'the setting is read from any git config scope, as a boolean' => sub {
 
     like $result->{ stderr }, qr/Ignoring \Q$KEY\E/, "$label: the bad value is reported, even under --quiet"
       if $label eq 'not a boolean';
+
+    if ( $label eq 'true, globally' ) {
+
+      my $noisy = run_script( $repo, ['--set'] );
+
+      like $noisy->{ stderr }, qr/Ignoring \Q$KEY\E outside this repository's own config/,
+        "$label: without --quiet, the run says it was ignored";
+
+    }
 
   } ## end for my $case ( [ 'false, locally'...])
 };

@@ -15,6 +15,10 @@ use lib 't/lib';
 use Test::More;
 
 use File::Spec ();
+use File::Temp qw( tempdir );
+use File::stat ();
+
+use GitPerms::Test::Harness ();
 
 use GitPerms::Test::Repo qw( git_available new_repo write_file commit_all run_script note_for_head );
 
@@ -162,6 +166,89 @@ subtest 'a round trip restores every record type' => sub {
 
   unlike $result->{ stderr }, qr/skipping|not valid/, 'nothing honest was skipped';
 
+};
+
+#-------------------------------------------------------------------------------
+
+subtest 'a file dated before 1970 round-trips' => sub {
+
+  # stat reports negative times for it, and --save records them.
+
+  my $repo = new_repo();
+
+  my $old = write_file( $repo, 'old', "old\n" );
+
+  commit_all( $repo, 'initial' );
+
+  utime -315_619_200, -315_619_200, $old or plan skip_all => "negative times unsupported: $!";
+
+  plan skip_all => 'this filesystem does not keep negative times'
+    if ( lstat $old )[9] != -315_619_200;
+
+  chmod 0640, $old;
+
+  my $saved = run_script( $repo, ['--save'] );
+
+  is $saved->{ exit }, 0, '--save exits 0';
+
+  like note_for_head( $repo ), qr/"mtime" : -315619200/, 'the note records the negative mtime';
+
+  chmod 0600, $old;
+  utime 0, 0, $old;
+
+  my $result = run_script( $repo, ['--set'] );
+
+  is $result->{ exit }, 0, '--set accepts the note --save wrote';
+
+  is mode_of( $old ), '0640', 'the mode is restored';
+
+  is( ( lstat $old )[9], -315_619_200, 'the pre-1970 mtime is restored' );
+
+};
+
+#-------------------------------------------------------------------------------
+
+subtest 'files the user cannot read are still restored' => sub {
+
+  # Each is opened without following a link, and a file its owner cannot
+  # read gets an O_PATH handle instead. Driven through apply_record: end to
+  # end, git cannot hash an unreadable file, reports it modified, and the
+  # ignore list skips it before --set reaches it.
+
+  plan skip_all => 'O_PATH is Linux-only' if $^O ne 'linux';
+
+  plan skip_all => 'root reads everything, so this tests nothing' if $> == 0;
+
+  my $pkg = GitPerms::Test::Harness::load();
+
+  $pkg->can( 't_set_quiet' )->( 1 );
+
+  my $dir = tempdir( 'gitperms-unreadable-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+
+  for my $case ( [ none => 0000 ], [ write => 0200 ] ) {
+
+    my ( $label, $mode ) = @$case;
+
+    my $path = File::Spec->catfile( $dir, $label );
+
+    open my $fh, '>', $path or die "create $path: $!";
+    close $fh;
+
+    chmod $mode, $path;
+
+    my @warnings;
+
+    {
+      local $SIG{ __WARN__ } = sub { push @warnings, @_ };
+
+      $pkg->can( 'apply_record' )->( $path, File::stat::lstat( $path ), { type => 'RF', chmod => '0640' }, 0 );
+    }
+
+    is mode_of( $path ), '0640', sprintf 'a mode %04o file is restored', $mode;
+
+    is join( q{}, @warnings ), q{}, '...with nothing to report';
+
+  } ## end for my $case ( [ none...])
 };
 
 done_testing();

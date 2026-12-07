@@ -10,7 +10,8 @@ use strict;
 use warnings;
 
 use B          ();
-use Fcntl      qw( :mode O_NONBLOCK O_RDONLY S_ISDIR S_ISLNK );
+use Config     qw( %Config );
+use Fcntl      qw( :mode O_DIRECTORY O_NOFOLLOW O_NONBLOCK O_RDONLY S_ISDIR S_ISLNK );
 use File::Spec ();
 use File::stat;  # overrides perl's stat and lstat
 use File::Temp 'tempfile';
@@ -25,11 +26,11 @@ use POSIX 'mkfifo';
 
 our $NOTE_NS = 'gitperms';  # What namespace are we using for notes?
 
-# The largest note --set and --rewrite will read unless gitperms.maxNoteBytes
-# says otherwise. Anyone who can push the notes ref chooses a note's size,
-# and every checkout pays to read it. --save writes about 550 bytes a path,
-# so this is room for some 30,000 tracked paths; a larger repository raises
-# the setting.
+# The largest note --set and --rewrite will read unless gitperms.maxNoteBytes,
+# in any git config scope, says otherwise. Anyone who can push the notes
+# ref chooses a note's size, and every checkout pays to read it. --save
+# writes about 550 bytes a path, so this is room for some 30,000 tracked
+# paths; a larger repository raises the setting.
 
 use constant NOTE_MAX_BYTES => 16 * 1024 * 1024;
 
@@ -40,6 +41,18 @@ our $MAX_BYTES_KEY = 'gitperms.maxNoteBytes';
 # fetch never writes; the note itself can never turn it on.
 
 our $PRIVILEGED_KEY = 'gitperms.restorePrivileged';
+
+# O_PATH (linux/fcntl.h), which Fcntl does not export: a handle on a path
+# that opens nothing, so a file its owner cannot read, or a device node, can
+# still be changed without following a symlink. The value is the same on
+# every Linux architecture except alpha, parisc and sparc; elsewhere it is 0
+# and such a file is skipped.
+
+use constant O_PATH_FLAG => $^O eq 'linux' && $Config{ archname } !~ /alpha|parisc|hppa|sparc/ ? 010000000 : 0;
+
+# The exit status of a --set that refuses its note, whatever the reason.
+
+use constant EXIT_REFUSED => 1;
 
 # Where the kernel publishes SELinux's enforcing state, most likely first.
 # /selinux was the original mount point; every current distribution puts the
@@ -543,7 +556,7 @@ sub get_metadata_from_system {
 
 sub set_metadata_in_system { ## no critic qw( Subroutines::ProhibitExcessComplexity )
 
-  my ( %chown_file, %chmod_file, %touch_file, %extnd_attr, @restor_ctx, %withheld );
+  my ( @restor_ctx, %withheld );
 
   my $privileged = restore_privileged();
   my $tracked    = tree_entries( 'HEAD' );
@@ -561,7 +574,8 @@ sub set_metadata_in_system { ## no critic qw( Subroutines::ProhibitExcessComplex
 
       my ( $name, @others ) = @{ $attr->{ name } };
 
-      ! defined $quiet && warn "$sha1, $inode has multiple names, only the first one will be handled\n"
+      ! defined $quiet && warn sprintf "%s, %s has multiple names, only the first one will be handled\n",
+        printable( $sha1 ), printable( $inode )
         if @others && $attr->{ type } ne 'HL';
 
       next if exists $ignore{ $name };
@@ -571,87 +585,233 @@ sub set_metadata_in_system { ## no critic qw( Subroutines::ProhibitExcessComplex
 
       next if $attr->{ type } eq 'HL' && ! relink( $name, \@others, $tracked );
 
-      if ( defined $attr->{ uid } && defined $attr->{ gid } ) {
-
-        if ( $privileged ) {
-
-          push @{ $chown_file{ "$attr->{ uid }_$attr->{ gid }" } }, $name;
-
-        } elsif ( $attr->{ uid } != $st->uid || $attr->{ gid } != $st->gid ) {
-
-          $withheld{ ownership } = 1;
-
-        }
-      }
-
-      my $mode = oct $attr->{ chmod };
-
-      if ( ! $privileged && $mode & 07000 ) {
-
-        $withheld{ 'setuid, setgid or sticky bits' } = 1;
-
-        $mode &= 0777;
-
-      }
-
-      push @{ $chmod_file{ sprintf '%04o', $mode } }, $name;
-
-      push @{ $touch_file{ "$attr->{ atime }_$attr->{ mtime }" } }, $name
-        if defined $attr->{ atime } && defined $attr->{ mtime };
-
-      if ( $privileged ) {
-
-        $extnd_attr{ $name } = $attr->{ extnd_attr };
-
-      } elsif ( $attr->{ extnd_attr } ) {
-
-        $withheld{ 'attribute flags' } = 1;
-
-      }
+      $withheld{ $_ } = 1 for apply_record( $name, $st, $attr, $privileged );
 
       push @restor_ctx, $name;
 
     } ## end for my $inode ( sort...)
   } ## end for my $sha1 ( sort...)
 
-  chown_file( \%chown_file );
-  chmod_file( \%chmod_file );
-  touch_file( \%touch_file );
-  extnd_attr( \%extnd_attr );
   restor_ctx( \@restor_ctx );
 
   ! defined $quiet
     && warn sprintf "The %s note records %s, which were not applied.\n"
-    . "To apply them, set this in the repository's git config:\n\n"
-    . "  git config %s true\n", $NOTE_NS, join( ' and ', sort keys %withheld ), $PRIVILEGED_KEY
+    . "To apply them, set this in the repository's own git config:\n\n"
+    . "  git config --local %s true\n", $NOTE_NS, join( ' and ', sort keys %withheld ), $PRIVILEGED_KEY
     if %withheld;
 
   return;
 
 } ## end sub set_metadata_in_system
 
-# Whether the local git config turns on privileged restore. git config is
-# never written by a fetch, so a note can name this key but not set it. A
-# value git cannot read as a boolean is treated as unset, and said so.
+# Whether the repository's own git config turns on privileged restore. Only
+# its own files count -- config.worktree where extensions.worktreeConfig is
+# on, then .git/config -- so a single global or system line cannot opt in
+# every clone, untrusted ones included. Neither is ever written by a fetch.
+# Read this way, git does not follow include.path, so a value in a file the
+# local config includes (perhaps a tracked one) is not honoured either. A
+# value git cannot read as a boolean is treated as unset, and said so; one
+# found only in another scope is ignored, and said so unless --quiet.
 
 sub restore_privileged {
 
-  my ( $out, $err, $syserr ) = run_cmd( qw( git config --type=bool --get ), $PRIVILEGED_KEY );
+  my @scopes = ( '--local' );
 
-  # Exit 1 with nothing said is how git config reports an unset key.
-  return 0
-    if $syserr >> 8 == 1 && ! length $err;
+  unshift @scopes, '--worktree'
+    if ( config_bool( '--local', 'extensions.worktreeConfig' ) )[0] eq 'true';
 
-  if ( $syserr ) {
+  for my $scope ( @scopes ) {
 
-    warn "Ignoring $PRIVILEGED_KEY, which git cannot read as true or false:\n$err\n";
-    return 0;
+    my ( $value, $err ) = config_bool( $scope, $PRIVILEGED_KEY );
+
+    next if $value eq 'unset';
+
+    if ( $value eq 'bad' ) {
+
+      warn "Ignoring $PRIVILEGED_KEY, which git cannot read as true or false:\n$err\n";
+      return 0;
+
+    }
+
+    return $value eq 'true';
 
   }
 
-  return $out eq 'true';
+  ! defined $quiet
+    && warn "Ignoring $PRIVILEGED_KEY outside this repository's own config. To opt this repository in:\n\n"
+    . "  git config --local $PRIVILEGED_KEY true\n"
+    if ( config_bool( undef, $PRIVILEGED_KEY ) )[0] eq 'true';
+
+  return 0;
 
 } ## end sub restore_privileged
+
+# $key read as a boolean from git config in $scope (every scope when undef):
+# 'true', 'false', 'unset', or ( 'bad', git's complaint ).
+
+sub config_bool {
+
+  my ( $scope, $key ) = @_;
+
+  my ( $out, $err, $syserr ) = run_cmd( 'git', 'config', ( defined $scope ? $scope : () ), qw( --type=bool --get ), $key );
+
+  return 'unset' if $syserr >> 8 == 1 && ! length $err;
+
+  return ( 'bad', $err ) if $syserr;
+
+  return $out;
+
+}
+
+# Apply one record's owner, mode, times and flags to $name, whose lstat
+# restorable() returned as $st. The file is opened without following a
+# symlink and must still be the inode $st describes, and every change is
+# made through that handle -- so a path swapped for a symlink after it was
+# checked is refused, not followed. Without $privileged the file's own
+# setuid, setgid and sticky bits are kept as they are and the note supplies
+# only the low nine; it can neither add nor remove the others. Returns the
+# kinds of privileged metadata the record held and that were not applied.
+
+sub apply_record {
+
+  my ( $name, $st, $attr, $privileged ) = @_;
+
+  my $shown = printable( $name );
+
+  my ( $fh, $target ) = open_leaf( $name, $attr->{ type } );
+
+  if ( ! $fh ) {
+
+    warn "Unable to open $shown without following a link ($!), skipping\n";
+    return;
+
+  }
+
+  my $now = stat $fh;
+
+  if ( ! $now || $now->dev != $st->dev || $now->ino != $st->ino ) {
+
+    warn "$shown changed while it was being restored, skipping\n";
+    return;
+
+  }
+
+  my %withheld;
+
+  if ( defined $attr->{ uid } && defined $attr->{ gid } ) {
+
+    if ( $privileged ) {
+
+      chown_file( $target, $shown, $attr->{ uid }, $attr->{ gid } );
+
+    } elsif ( $attr->{ uid } != $now->uid || $attr->{ gid } != $now->gid ) {
+
+      $withheld{ ownership } = 1;
+
+    }
+  }
+
+  my $mode = oct $attr->{ chmod };
+
+  if ( ! $privileged ) {
+
+    my $kept = $now->mode & 07000;
+
+    $withheld{ 'setuid, setgid or sticky bits' } = 1
+      if $mode & 07000 & ~$kept;
+
+    $mode = $kept | ( $mode & 0777 );
+
+  }
+
+  # After chown, which can clear setuid and setgid.
+  chmod_file( $target, $shown, $mode );
+
+  touch_file( $target, $shown, $attr->{ atime }, $attr->{ mtime } )
+    if defined $attr->{ atime } && defined $attr->{ mtime };
+
+  if ( $privileged ) {
+
+    extnd_attr( $target, $shown, $attr->{ extnd_attr } )
+      if defined $attr->{ extnd_attr };
+
+  } elsif ( $attr->{ extnd_attr } ) {
+
+    $withheld{ 'attribute flags' } = 1;
+
+  }
+
+  close $fh;
+
+  return keys %withheld;
+
+} ## end sub apply_record
+
+# A handle on $name that did not follow a symlink to get there, and what to
+# change it through: the handle itself, or for an O_PATH handle the
+# /proc/self/fd path the kernel resolves to that same inode. A file the user
+# cannot open for reading (mode 0000, write-only) gets an O_PATH handle, and
+# so does a device node or fifo, which is never opened. Returns nothing,
+# with $! set, when there is no such handle.
+
+sub open_leaf {
+
+  my ( $name, $type ) = @_;
+
+  my $flags = O_NOFOLLOW | O_NONBLOCK | ( $type eq 'DIR' ? O_DIRECTORY : 0 );
+
+  if ( $type ne 'CF' ) {
+
+    my $opened = sysopen my $fh, $name, O_RDONLY | $flags;
+
+    return ( $fh, $fh ) if $opened;
+
+    return if ! $!{ EACCES };
+
+  }
+
+  if ( ! O_PATH_FLAG ) {
+
+    $! = 0;
+    return;
+
+  }
+
+  sysopen my $path, $name, O_PATH_FLAG | $flags
+    or return;
+
+  return ( $path, '/proc/self/fd/' . fileno $path );
+
+} ## end sub open_leaf
+
+# $text with every control or non-printable character escaped, so a name a
+# note supplies cannot send a terminal escape sequence. Valid UTF-8 is kept
+# as UTF-8 apart from its control and format characters; anything else is
+# escaped byte by byte.
+
+sub printable {
+
+  my ( $text ) = @_;
+
+  utf8::encode( $text ) if utf8::is_utf8( $text );
+
+  my $chars = $text;
+
+  if ( utf8::decode( $chars ) ) {
+
+    $chars =~ s/([\p{Cc}\p{Cf}])/sprintf '\\x{%x}', ord $1/ge;
+
+    utf8::encode( $chars );
+
+    return $chars;
+
+  }
+
+  $text =~ s/([^\x20-\x7e])/sprintf '\\x%02x', ord $1/ge;
+
+  return $text;
+
+} ## end sub printable
 
 # The largest note to read, in bytes: gitperms.maxNoteBytes when the local
 # config sets it to a positive integer (git's k, m and g suffixes work),
@@ -699,7 +859,7 @@ sub restorable {
 
   my ( $name, $type, $tracked ) = @_;
 
-  my $skip = sub { ! defined $quiet && warn "$name $_[0], skipping\n"; return };
+  my $skip = sub { ! defined $quiet && warn sprintf "%s %s, skipping\n", printable( $name ), $_[0]; return };
 
   return $skip->( 'is not tracked in HEAD' )
     if ! defined $tracked->{ $name };
@@ -764,7 +924,8 @@ sub relink {
 
     if ( exists $ignore{ $other } || ! restorable_link_target( $first, $other, $tracked ) ) {
 
-      ! defined $quiet && warn "$first and $other do not hold the same tracked content, skipping\n";
+      ! defined $quiet && warn sprintf "%s and %s do not hold the same tracked content, skipping\n", printable( $first ),
+        printable( $other );
       return 0;
 
     }
@@ -783,20 +944,21 @@ sub relink {
 
     if ( ! defined $temp ) {
 
-      warn "Unable to link $other to $first: $!\n";
+      warn sprintf "Unable to link %s to %s: %s\n", printable( $other ), printable( $first ), $!;
       next;
 
     }
 
     next if rename $temp, $other;
 
-    warn "Unable to link $other to $first: $!\n";
+    warn sprintf "Unable to link %s to %s: %s\n", printable( $other ), printable( $first ), $!;
 
     unlink $temp;
 
   } ## end for my $other ( @todo)
 
-  ! defined $quiet && @todo && warn sprintf "Hardlinked %s to %s\n", join( ', ', @todo ), $first;
+  ! defined $quiet && @todo && warn sprintf "Hardlinked %s to %s\n", join( ', ', map { printable( $_ ) } @todo ),
+    printable( $first );
 
   return 1;
 
@@ -881,13 +1043,13 @@ sub write_note {
   print { $fh } $json;
 
   # Said whatever --quiet asks: every clone with the same limit will refuse
-  # this note on checkout. git drops the trailing newline when it is shown.
+  # this note on checkout. git stores it as written, newline and all.
   my $limit = note_max_bytes();
 
   warn sprintf "The %s note on %s is %d bytes, over the %d-byte limit, so --set will refuse it.\n"
     . "To raise the limit in each clone that reads it:\n\n  git config %s <bytes>\n",
-    $NOTE_NS, $object, length( $json ) - 1, $limit, $MAX_BYTES_KEY
-    if length( $json ) - 1 > $limit;
+    $NOTE_NS, $object, length $json, $limit, $MAX_BYTES_KEY
+    if length $json > $limit;
 
   # git reads the file itself, so the buffer has to reach disk first.
   close $fh
@@ -920,20 +1082,30 @@ sub read_note {
 
   my ( $object ) = @_;
 
-  my ( $out, $err, $syserr ) = run_cmd( qw( git notes --ref ), $NOTE_NS, 'show', $object );
+  my ( $blob, $list_err, $list_status ) = run_cmd( qw( git notes --ref ), $NOTE_NS, 'list', $object );
 
-  # `git notes show` exits 1 when the object has no note, and 128 when the
+  # `git notes list` exits 1 when the object has no note, and 128 when the
   # object itself will not resolve.
   return
-    if $syserr >> 8 == 1;
+    if $list_status >> 8 == 1;
 
-  return ( undef, sprintf 'git notes show %s: %s', describe_status( $syserr ), $err )
+  return ( undef, sprintf 'git notes list %s: %s', describe_status( $list_status ), $list_err )
+    if $list_status;
+
+  # Sized before it is read, so the limit bounds memory as well as parsing.
+  my ( $size, $limit ) = ( blob_size( $blob ), note_max_bytes() );
+
+  return (
+    undef,
+    sprintf 'its note is %s bytes, over the %d-byte limit %s sets',
+    $size // 'an unknown number of',
+    $limit, $MAX_BYTES_KEY
+  ) if ! defined $size || $size > $limit;
+
+  my ( $out, $err, $syserr ) = run_cmd( qw( git cat-file blob ), $blob );
+
+  return ( undef, sprintf 'git cat-file %s: %s', describe_status( $syserr ), $err )
     if $syserr;
-
-  my $limit = note_max_bytes();
-
-  return ( undef, sprintf 'its note is %d bytes, over the %d-byte limit %s sets', length $out, $limit, $MAX_BYTES_KEY )
-    if length $out > $limit;
 
   my $metadata = eval { JSON::PP->new->utf8->decode( $out ) };
 
@@ -967,6 +1139,8 @@ sub note_problem {
   return 'it is not an object of objects'
     if ref $metadata ne 'HASH' || grep { ref $_ ne 'HASH' } values %$metadata;
 
+  my %named;
+
   for my $md ( values %$metadata ) { ## no critic qw( References::ProhibitDoubleSigils )
 
     for my $record ( values %$md ) { ## no critic qw( References::ProhibitDoubleSigils )
@@ -974,6 +1148,11 @@ sub note_problem {
       my $problem = record_problem( $record );
 
       return $problem if defined $problem;
+
+      # --save and the rewrite merge give each path one record; a second is
+      # never honest, and repeating records is how a note is padded.
+      return 'a path is named more than once'
+        if grep { $named{ $_ }++ } @{ $record->{ name } };
 
     }
   }
@@ -1027,16 +1206,20 @@ sub record_problem { ## no critic qw( Subroutines::ProhibitExcessComplexity )
   # (uid_t) -1 is chown's "leave unchanged", so the largest id is one less.
   my %max = ( uid => 4_294_967_294, gid => 4_294_967_294, extnd_attr => 0xffffffff );
 
+  # A file dated before 1970 has negative times, and --save records them.
+  my %signed = ( atime => 1, mtime => 1 );
+
   for my $field ( qw( uid gid atime mtime extnd_attr ) ) {
 
     next if ! exists $record->{ $field };
 
-    my $value = $record->{ $field };
+    my $value   = $record->{ $field };
+    my $pattern = $signed{ $field } ? qr/\A-?[0-9]{1,18}\z/ : qr/\A[0-9]{1,19}\z/;
 
-    return "a record has a $field that is not a non-negative integer"
-      if ! defined $value || ref $value || $value !~ /\A[0-9]{1,19}\z/;
+    return "a record's $field is not an integer" . ( $signed{ $field } ? q{} : ' of zero or more' )
+      if ! defined $value || ref $value || $value !~ $pattern;
 
-    return "a record has a $field out of range"
+    return "a record's $field is out of range"
       if exists $max{ $field } && $value > $max{ $field };
 
   }
@@ -1549,7 +1732,7 @@ sub get_note {
   # below was replaced by a raw error. Human-readable output is not an
   # interface; the exit status is.
 
-  my ( undef, $err, $syserr ) = run_cmd( qw( git notes --ref ), $NOTE_NS, qw( list HEAD ) );
+  my ( $blob, $err, $syserr ) = run_cmd( qw( git notes --ref ), $NOTE_NS, qw( list HEAD ) );
 
   my $exit = $syserr >> 8;
 
@@ -1598,26 +1781,28 @@ sub get_note {
 
   } ## end elsif ( $exit == 1 )
 
-  my ( $out, $show_err ) = run_cmd( qw( git notes --ref ), $NOTE_NS, qw( show HEAD ) );
+  my ( $commit ) = run_cmd( qw( git rev-parse --verify HEAD ) );
 
-  if ( $show_err ) {
+  # Sized before it is read, so the limit bounds memory as well as parsing.
+  # A larger note may be honest, so the way out is the setting, not --save.
+  my ( $size, $limit ) = ( blob_size( $blob ), note_max_bytes() );
+
+  refuse(
+    sprintf "The %s note on commit %s is %s bytes, over the %d-byte limit.\n"
+      . "Not setting metadata; no file was changed.\n\n"
+      . "To read larger notes in this clone, raise the limit:\n\n"
+      . "  git config %s <bytes>\n",
+    $NOTE_NS, $commit, $size // 'an unknown number of', $limit, $MAX_BYTES_KEY
+  ) if ! defined $size || $size > $limit;
+
+  my ( $out, $show_err, $show_status ) = run_cmd( qw( git cat-file blob ), $blob );
+
+  if ( $show_status ) {
 
     warn "$show_err\n\nNot setting metadata ...\n";
     return;
 
   }
-
-  my ( $commit ) = run_cmd( qw( git rev-parse --verify HEAD ) );
-
-  # Checked before it is parsed: parsing is the cost the limit bounds. A
-  # larger note may be honest, so the way out is the setting, not --save.
-  my $limit = note_max_bytes();
-
-  die sprintf "The %s note on commit %s is %d bytes, over the %d-byte limit.\n"
-    . "Not setting metadata; no file was changed.\n\n"
-    . "To read larger notes in this clone, raise the limit:\n\n"
-    . "  git config %s <bytes>\n", $NOTE_NS, $commit, length $out, $limit, $MAX_BYTES_KEY
-    if length $out > $limit;
 
   # An old YAML note, one a line-based notes merge spliced together, or one
   # with a record --set must not act on, is not ours to restore from -- and
@@ -1630,12 +1815,12 @@ sub get_note {
 
   if ( defined $problem ) {
 
-    die "The $NOTE_NS note on commit $commit is not valid gitperms JSON: $problem.\n"
-      . "Not setting metadata; no file was changed.\n\n"
-      . "To see the note:\n\n"
-      . "  git notes --ref $NOTE_NS show $commit\n\n"
-      . "To replace it with the work tree's current permissions:\n\n"
-      . sprintf( "  %s --save --force\n", self_command() );
+    refuse( "The $NOTE_NS note on commit $commit is not valid gitperms JSON: $problem.\n"
+        . "Not setting metadata; no file was changed.\n\n"
+        . "To see the note:\n\n"
+        . "  git notes --ref $NOTE_NS show $commit\n\n"
+        . "To replace it with the work tree's current permissions:\n\n"
+        . sprintf( "  %s --save --force\n", self_command() ) );
 
   }
 
@@ -1646,6 +1831,33 @@ sub get_note {
   return 1;
 
 } ## end sub get_note
+
+# Stop a --set that will not use its note, saying why: every refusal exits
+# EXIT_REFUSED, so a hook or a script sees one status for all of them.
+
+sub refuse {
+
+  my ( $message ) = @_;
+
+  print { *STDERR } $message;
+
+  exit EXIT_REFUSED;
+
+}
+
+# The size in bytes of the object $blob names, or undef when git cannot say.
+
+sub blob_size {
+
+  my ( $blob ) = @_;
+
+  my ( $size, undef, $syserr ) = run_cmd( qw( git cat-file -s ), $blob );
+
+  return if $syserr || $size !~ /\A[0-9]+\z/;
+
+  return $size;
+
+}
 
 # The command a recovery hint names: this script by its absolute path, which
 # runs from anywhere in the repository. A hook runs it by a path relative to
@@ -1698,93 +1910,65 @@ sub names_to_bytes {
 
 }
 
+# The four changes a record makes, each through a target open_leaf returned
+# -- a handle, or the /proc/self/fd path of an O_PATH handle -- and each
+# reported under $shown, the name made printable.
+
 sub chown_file {
 
-  my ( $chown_file ) = @_;
+  my ( $target, $shown, $uid, $gid ) = @_;
 
-  for my $attr ( keys %$chown_file ) { ## no critic qw( References::ProhibitDoubleSigils )
+  ! defined $quiet && warn "chown $uid, $gid, $shown\n";
 
-    my ( $uid, $gid ) = split /_/, $attr, 2;
-    my @files = @{ $chown_file->{ $attr } };
-
-    ! defined $quiet && warn "chown $uid, $gid, @files\n";
-
-    my $chowned = chown $uid, $gid, @files;
-
-    warn "Unable to change owner and/or group for one or more files: $!\n"
-      unless $chowned == @files;
-
-  }
+  chown $uid, $gid, $target
+    or warn "Unable to change owner and/or group of $shown: $!\n";
 
   return;
 
-} ## end sub chown_file
+}
 
 sub chmod_file {
 
-  my ( $chmod_file ) = @_;
+  my ( $target, $shown, $mode ) = @_;
 
-  for my $chmod ( keys %$chmod_file ) { ## no critic qw( References::ProhibitDoubleSigils )
+  # The name is an argument, never part of the format: interpolating it into
+  # it lets a tracked file called '100%n' supply a directive of its own.
+  ! defined $quiet && warn sprintf "chmod %04o, %s\n", $mode, $shown;
 
-    my @files = @{ $chmod_file->{ $chmod } };
-
-    # The names are an argument, never part of the format: interpolating them
-    # into it lets a tracked file called '100%n' supply a directive of its own
-    # and abort the run mid-restore.
-    ! defined $quiet && warn sprintf "chmod %04o, %s\n", oct $chmod, "@files";
-
-    my $chmodded = chmod oct $chmod, @files;
-
-    warn "Unable to change mode for one or more files: $!\n"
-      unless $chmodded == @files;
-
-  }
+  chmod $mode, $target
+    or warn "Unable to change mode of $shown: $!\n";
 
   return;
 
-} ## end sub chmod_file
+}
 
 sub touch_file {
 
-  my ( $touch_file ) = @_;
+  my ( $target, $shown, $atime, $mtime ) = @_;
 
-  for my $time ( keys %$touch_file ) { ## no critic qw( References::ProhibitDoubleSigils )
+  ! defined $quiet && warn "touch -a $atime -m $mtime $shown\n";
 
-    my ( $atime, $mtime ) = split /_/, $time, 2;
-    my @files = @{ $touch_file->{ $time } };
-
-    ! defined $quiet && warn "touch -a $atime -m $mtime @files\n";
-
-    my $touched = utime $atime, $mtime, @files;
-
-    warn "Unable to touch one or more files: $!\n"
-      unless $touched == @files;
-
-  }
+  utime $atime, $mtime, $target
+    or warn "Unable to touch $shown: $!\n";
 
   return;
 
-} ## end sub touch_file
+}
 
 sub extnd_attr {
 
-  my ( $extnd_attr ) = @_;
+  my ( $target, $shown, $flags ) = @_;
 
-  while ( my ( $f, $x ) = each %$extnd_attr ) { ## no critic qw( References::ProhibitDoubleSigils )
+  ! defined $quiet && warn "chattr $flags $shown\n";
 
-    # Nothing was recorded for this file, so there is nothing to restore.
-    next if ! defined $x;
+  my $set = ref $target ? set_handle_flags( $target, $flags ) : set_file_flags( $target, $flags );
 
-    ! defined $quiet && warn "chattr $x $f\n";
-
-    set_file_flags( $f, $x )
-      or warn "Unable to set extended attributes on $f\n";
-
-  }
+  warn "Unable to set extended attributes on $shown\n"
+    if ! $set;
 
   return;
 
-} ## end sub extnd_attr
+}
 
 # Recreate a fifo, character device, or block device. Only root can make the
 # device nodes, so the mknod(1) call is the root-only path; a fifo goes
@@ -1862,20 +2046,29 @@ sub set_file_flags {
   sysopen my $fh, $file, O_RDONLY | O_NONBLOCK
     or return;
 
-  my $current = read_flags( $fh );
-
-  return if ! defined $current;
-
-  my $wanted = ( $current & FS_READONLY_FLAGS ) | ( $flags & ~FS_READONLY_FLAGS );
-  my $packed = pack 'L!', $wanted;
-
-  my $set = ioctl $fh, FS_IOC_SETFLAGS, $packed;
+  my $set = set_handle_flags( $fh, $flags );
 
   close $fh;
 
   return $set;
 
-} ## end sub set_file_flags
+}
+
+# As set_file_flags, on a handle already open.
+
+sub set_handle_flags {
+
+  my ( $fh, $flags ) = @_;
+
+  my $current = read_flags( $fh );
+
+  return if ! defined $current;
+
+  my $wanted = ( $current & FS_READONLY_FLAGS ) | ( $flags & ~FS_READONLY_FLAGS );
+
+  return ioctl $fh, FS_IOC_SETFLAGS, pack 'L!', $wanted;
+
+}
 
 sub read_flags {
 
@@ -1918,7 +2111,7 @@ sub restor_ctx {
 
     }
 
-    ! defined $quiet && warn "restorecon $top$file\n";
+    ! defined $quiet && warn sprintf "restorecon %s%s\n", $top, printable( $file );
 
     print { $restorecon } "$top$file\n";
 

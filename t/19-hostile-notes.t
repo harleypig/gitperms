@@ -29,6 +29,7 @@ use Test::More;
 use File::Path qw( mkpath );
 use File::Spec ();
 use File::Temp qw( tempdir );
+use File::stat ();
 use JSON::PP   ();
 
 use GitPerms::Test::Harness ();
@@ -240,23 +241,32 @@ my @CASES = (
   [ 'a hard link with one name', 'refuse', qr/fewer than two names/, sub { record( $_[0], name => ['same_a'], type => 'HL' ) } ],
 
   # C: values
-  [ 'chmod that is not octal',        'refuse', qr/chmod/,      sub { record( $_[0], chmod      => 'rwx' ) } ],
-  [ 'chmod missing',                  'refuse', qr/chmod/,      sub { record( $_[0], chmod      => undef ) } ],
-  [ 'chmod as a JSON number',         'refuse', qr/chmod/,      sub { record( $_[0], chmod      => 644 ) } ],
-  [ 'chmod as a 4-digit JSON number', 'refuse', qr/chmod/,      sub { record( $_[0], chmod      => 1777 ) } ],
-  [ 'chmod of five digits',           'refuse', qr/chmod/,      sub { record( $_[0], chmod      => '00644' ) } ],
-  [ 'a non-numeric uid',              'refuse', qr/uid/,        sub { record( $_[0], uid        => 'root' ) } ],
-  [ 'a negative gid',                 'refuse', qr/gid/,        sub { record( $_[0], gid        => -1 ) } ],
-  [ 'a fractional uid',               'refuse', qr/uid/,        sub { record( $_[0], uid        => 1.5 ) } ],
-  [ 'uid -1 spelled unsigned',        'refuse', qr/uid/,        sub { record( $_[0], uid        => 4_294_967_295 ) } ],
-  [ 'a non-numeric atime',            'refuse', qr/atime/,      sub { record( $_[0], atime      => 'now' ) } ],
-  [ 'non-numeric flags',              'refuse', qr/extnd_attr/, sub { record( $_[0], extnd_attr => 'i' ) } ],
-  [ 'no name',                        'refuse', qr/names/,      sub { record( $_[0], name       => undef ) } ],
-  [ 'an empty list of names',         'refuse', qr/names/,      sub { record( $_[0], name       => [] ) } ],
-  [ 'an empty name',                  'refuse', qr/name/,       sub { record( $_[0], name       => [q{}] ) } ],
-  [ 'a name that is an object',       'refuse', qr/name/,       sub { record( $_[0], name       => [ {} ] ) } ],
-  [ 'an unknown type',                'refuse', qr/type/,       sub { record( $_[0], type       => 'XX' ) } ],
-  [ 'no type',                        'refuse', qr/type/,       sub { record( $_[0], type       => undef ) } ],
+  [ 'chmod that is not octal',        'refuse', qr/chmod/,                sub { record( $_[0], chmod      => 'rwx' ) } ],
+  [ 'chmod missing',                  'refuse', qr/chmod/,                sub { record( $_[0], chmod      => undef ) } ],
+  [ 'chmod as a JSON number',         'refuse', qr/chmod/,                sub { record( $_[0], chmod      => 644 ) } ],
+  [ 'chmod as a 4-digit JSON number', 'refuse', qr/chmod/,                sub { record( $_[0], chmod      => 1777 ) } ],
+  [ 'chmod of five digits',           'refuse', qr/chmod/,                sub { record( $_[0], chmod      => '00644' ) } ],
+  [ 'a non-numeric uid',              'refuse', qr/uid/,                  sub { record( $_[0], uid        => 'root' ) } ],
+  [ 'a negative gid',                 'refuse', qr/gid/,                  sub { record( $_[0], gid        => -1 ) } ],
+  [ 'a fractional uid',               'refuse', qr/uid/,                  sub { record( $_[0], uid        => 1.5 ) } ],
+  [ 'uid -1 spelled unsigned',        'refuse', qr/uid/,                  sub { record( $_[0], uid        => 4_294_967_295 ) } ],
+  [ 'a non-numeric atime',            'refuse', qr/atime/,                sub { record( $_[0], atime      => 'now' ) } ],
+  [ 'non-numeric flags',              'refuse', qr/extnd_attr/,           sub { record( $_[0], extnd_attr => 'i' ) } ],
+  [ 'no name',                        'refuse', qr/names/,                sub { record( $_[0], name       => undef ) } ],
+  [ 'an empty list of names',         'refuse', qr/names/,                sub { record( $_[0], name       => [] ) } ],
+  [ 'an empty name',                  'refuse', qr/name/,                 sub { record( $_[0], name       => [q{}] ) } ],
+  [ 'a name that is an object',       'refuse', qr/name/,                 sub { record( $_[0], name       => [ {} ] ) } ],
+  [ 'an unknown type',                'refuse', qr/type/,                 sub { record( $_[0], type       => 'XX' ) } ],
+  [ 'no type',                        'refuse', qr/type/,                 sub { record( $_[0], type       => undef ) } ],
+  [ 'a second record for one path',   'refuse', qr/named more than once/, sub { record( $_[0], name       => ['victim'] ) } ],
+
+  # Names are printed escaped.
+  [ 'a name carrying a terminal escape',
+    'skip',
+    qr/a\\x\{1b\}\[31mb is not tracked/,
+    sub { record( $_[0], name => ["a\e[31mb"] ) }
+  ],
+  [ 'a name outside Latin-1', 'skip', qr/\xe2\x98\x83 is not tracked/, sub { record( $_[0], name => ["\x{2603}"] ) } ],
 
 );
 
@@ -318,11 +328,13 @@ for my $case ( @CASES ) {
     like $result->{ stderr }, $message, 'the message says why'
       if defined $message;
 
-    unlike $result->{ stderr }, qr/ at \S+ line \d+/, 'no raw perl trace';
+    unlike $result->{ stderr }, qr/ at \S+ line \d+|Wide character/, 'no raw perl trace or warning';
+
+    unlike $result->{ stderr }, qr/\e/, 'no raw escape character';
 
     if ( $outcome eq 'refuse' ) {
 
-      isnt $result->{ exit }, 0, '--set exits non-zero';
+      is $result->{ exit }, 1, '--set exits 1, as every refusal does';
 
       like $result->{ stderr }, qr/not valid gitperms JSON.*\n.*no file was changed/, 'the whole note is refused';
 
@@ -403,7 +415,8 @@ subtest 'a note above the size cap is refused before it is parsed' => sub {
 
     my $json = $encode->( q{} );
 
-    $json = $encode->( 'x' x ( $bytes - length $json ) );
+    # The note git stores ends in a newline, which the limit counts.
+    $json = $encode->( 'x' x ( $bytes - 1 - length $json ) );
 
     my $file = File::Spec->catfile( $repo->{ base }, 'big.json' );
 
@@ -415,11 +428,15 @@ subtest 'a note above the size cap is refused before it is parsed' => sub {
 
     die "git notes add: $add_err" if $add_status;
 
-    my ( $shown ) = git_in( $repo, qw( notes --ref gitperms show HEAD ) );
+    my ( $blob ) = git_in( $repo, qw( notes --ref gitperms list HEAD ) );
 
-    chomp $shown;
+    chomp $blob;
 
-    return length $shown;
+    my ( $size ) = git_in( $repo, qw( cat-file -s ), $blob );
+
+    chomp $size;
+
+    return $size;
 
   };
 
@@ -429,7 +446,7 @@ subtest 'a note above the size cap is refused before it is parsed' => sub {
 
   my $result = run_script( $repo, [ '--set', '--quiet' ] );
 
-  isnt $result->{ exit }, 0, '--set exits non-zero';
+  is $result->{ exit }, 1, '--set exits 1, as every refusal does';
 
   my $over = $cap + 1;
 
@@ -545,6 +562,70 @@ subtest 'restorable refuses a symlinked directory or file' => sub {
   ok ! $link, 'the same path under a symlink is not';
   ok ! $as,   'nor is a directory recorded as a file';
   ok ! $sym,  'nor a tracked file that is a symlink on disk';
+
+};
+
+#-------------------------------------------------------------------------------
+
+subtest 'a path swapped for a symlink after it was checked is not followed' => sub {
+
+  # The race, made deterministic: restorable() has passed the path, and it
+  # is replaced by a symlink to a file outside before apply_record acts.
+
+  my $pkg = GitPerms::Test::Harness::load();
+
+  $pkg->can( 't_set_quiet' )->( 1 );
+
+  my $dir = tempdir( 'gitperms-swap-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+
+  my ( $file, $outside ) = map { File::Spec->catfile( $dir, $_ ) } qw( file outside );
+
+  for my $path ( $file, $outside ) {
+
+    open my $fh, '>', $path or die "create $path: $!";
+    close $fh;
+
+    chmod 0600, $path;
+
+  }
+
+  my $st = File::stat::lstat( $file );
+
+  unlink $file or die "unlink: $!";
+  symlink $outside, $file or die "symlink: $!";
+
+  my $record = { name => [$file], type => 'RF', chmod => '0666', atime => 0, mtime => 0 };
+
+  my @warnings;
+
+  {
+    local $SIG{ __WARN__ } = sub { push @warnings, @_ };
+
+    $pkg->can( 'apply_record' )->( $file, $st, $record, 0 );
+  }
+
+  is mode_of( $outside ), '0600', 'the file outside keeps its mode';
+
+  isnt( ( lstat $outside )[9], 0, '...and its mtime' );
+
+  like join( q{}, @warnings ), qr/without following a link|changed while/, 'the swap is reported';
+
+  # A hard link to the file outside is no symlink, so only the inode check
+  # tells it from the file that was checked.
+  unlink $file or die "unlink: $!";
+  link $outside, $file or die "link: $!";
+
+  @warnings = ();
+
+  {
+    local $SIG{ __WARN__ } = sub { push @warnings, @_ };
+
+    $pkg->can( 'apply_record' )->( $file, $st, $record, 0 );
+  }
+
+  is mode_of( $outside ), '0600', 'a hard link swapped in is not changed either';
+
+  like join( q{}, @warnings ), qr/changed while/, '...and is reported';
 
 };
 

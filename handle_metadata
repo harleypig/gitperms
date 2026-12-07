@@ -13,6 +13,7 @@ use Fcntl      qw( :mode O_NONBLOCK O_RDONLY S_ISDIR S_ISLNK );
 use File::Spec ();
 use File::stat;  # overrides perl's stat and lstat
 use File::Temp 'tempfile';
+use FindBin ();
 use Cwd 'abs_path';
 use Getopt::Long;
 use IO::Select ();
@@ -198,9 +199,19 @@ while ( defined( my $entry = shift @ignore ) ) {
 
 if ( defined $save ) {
 
+  # Said whatever --quiet asks: a note that was not written is not noise.
+  die "HEAD already has a $NOTE_NS note; not replacing it.\n\n"
+    . "To replace it with the work tree's current permissions:\n\n"
+    . sprintf( "  %s --save --force\n", self_command() )
+    if ! defined $force && has_note( 'HEAD' );
+
   get_metadata_from_system();
-  set_note();
-  print "Done saving ...\n";
+
+  set_note()
+    or die "Unable to save the $NOTE_NS note on HEAD.\n";
+
+  print "Done saving ...\n"
+    if ! defined $quiet;
 
 } elsif ( defined $set ) {
 
@@ -208,7 +219,9 @@ if ( defined $save ) {
 
     # note existed
     set_metadata_in_system();
-    print "Done setting ...\n";
+
+    print "Done setting ...\n"
+      if ! defined $quiet;
 
   }
 } elsif ( defined $rewrite ) {
@@ -607,14 +620,26 @@ sub set_metadata_in_system { ## no critic qw( Subroutines::ProhibitExcessComplex
 
 sub set_note {
 
-  write_note( 'HEAD', \%metadata, $force );
+  return write_note( 'HEAD', \%metadata, $force );
 
-  return;
+}
+
+# Whether $object has a note. `git notes list` answers with its exit status:
+# 0 when there is one, 1 when there is not.
+
+sub has_note {
+
+  my ( $object ) = @_;
+
+  my ( undef, undef, $syserr ) = run_cmd( qw( git notes --ref ), $NOTE_NS, 'list', $object );
+
+  return $syserr == 0;
 
 }
 
 # Write $metadata as the note on $object, replacing a note already there only
-# when $replace is true.
+# when $replace is true. Returns true when git wrote it; a failure is warned
+# of whatever --quiet asks.
 
 sub write_note {
 
@@ -634,10 +659,18 @@ sub write_note {
 
   push @cmd, '--force' if $replace;
 
-  my ( $out, $err ) = run_cmd( @cmd );
+  my ( $out, $err, $syserr ) = run_cmd( @cmd );
+
+  if ( $syserr ) {
+
+    warn sprintf "git notes add %s %s\n%s\n", $object, describe_status( $syserr ), $err;
+    return 0;
+
+  }
+
   ! defined $quiet && warn "$out\n$err" if $err;
 
-  return;
+  return 1;
 
 } ## end sub write_note
 
@@ -768,6 +801,13 @@ sub rewrite_notes {
 
     $rewritten{ $new } = 1;
 
+    if ( $command eq 'amend' && $old eq $new ) {
+
+      resave_note( $new );
+      next;
+
+    }
+
     my ( $old_note, $old_problem ) = read_note( $old );
 
     if ( ! defined $old_note ) {
@@ -806,6 +846,37 @@ sub rewrite_notes {
   return;
 
 } ## end sub rewrite_notes
+
+# An amend that changes no content and no message within the same second
+# gives back the very commit it replaced, so post-commit found that commit's
+# note already in place and left it. An amend writes no file, so the work
+# tree is what the user means to record now; the old note still fills in a
+# path that is mid-edit, as it does for any amend. $commit is HEAD.
+
+sub resave_note {
+
+  my ( $commit ) = @_;
+
+  my ( $old_note, $problem ) = read_note( $commit );
+
+  if ( defined $problem ) {
+
+    warn "Not updating the note of $commit: $problem\n";
+    return;
+
+  }
+
+  get_metadata_from_system();
+
+  my $tree = tree_entries( $commit );
+
+  my ( $merged ) = merge_notes( 'amend', $old_note || {}, \%metadata, $tree, $tree );
+
+  write_note( $commit, $merged, 1 );
+
+  return;
+
+} ## end sub resave_note
 
 # The first parent of $commit, or undef for a root commit.
 
@@ -1152,22 +1223,29 @@ sub get_note {
 
     }
 
-    print "
+    # --create-on-missing is a --set option, so the hook to edit is the one
+    # that runs --set; post-merge is a link to it.
+    my ( $hook, undef, $hook_status ) = run_cmd( qw( git rev-parse --git-path hooks/post-checkout ) );
+
+    $hook = $hook_status ? 'post-checkout' : File::Spec->rel2abs( $hook );
+
+    printf "
 
   !!! This commit does not have a note associated with it. !!!
 
   Your git action has successfully completed, but no permissions have
   been set.
 
-  To create a note for this commit, run the following command from the
-  top level of your git repository:
+  To create a note for this commit, run:
 
-  .git/hooks/handle_metadata --save
+  %s --save
 
-  If you wish this to happen automatically, edit the
-  .git/hooks/post-commit file and add the '--create-on-missing' option.
+  If you wish this to happen automatically, add the '--create-on-missing'
+  option to the handle_metadata line in the hook
 
-";
+  %s
+
+", self_command(), $hook;
 
     return;
 
@@ -1197,7 +1275,7 @@ sub get_note {
       . "To see the note:\n\n"
       . "  git notes --ref $NOTE_NS show $commit\n\n"
       . "To replace it with the work tree's current permissions:\n\n"
-      . "  .git/hooks/handle_metadata --save --force\n";
+      . sprintf( "  %s --save --force\n", self_command() );
 
   }
 
@@ -1208,6 +1286,31 @@ sub get_note {
   return 1;
 
 } ## end sub get_note
+
+# The command a recovery hint names: this script by its absolute path, which
+# runs from anywhere in the repository. A hook runs it by a path relative to
+# the main work tree, and `.git/...` is wrong from a linked worktree, whose
+# .git is a file. FindBin resolved the path before the chdir to the top level.
+
+sub self_command {
+
+  return shell_quote( File::Spec->catfile( $FindBin::Bin, $FindBin::Script ) );
+
+}
+
+# $word quoted for a POSIX shell, so a hint can be pasted as it stands.
+
+sub shell_quote {
+
+  my ( $word ) = @_;
+
+  return $word if $word =~ m{\A[\w./+-]+\z};
+
+  ( my $quoted = $word ) =~ s/'/'\\''/g;
+
+  return "'$quoted'";
+
+}
 
 # A path is a string of bytes, and every name in the note arrived as one --
 # git handed it over verbatim and lstat, chmod, and utime all want it back

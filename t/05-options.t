@@ -92,11 +92,11 @@ subtest '--force' => sub {
   my $first = note_for_head( $repo );
   ok defined $first, 'a note exists to overwrite';
 
-  # git notes refuses to replace an existing note; without --force the script
-  # only warns about it.
+  # Without --force the script refuses to replace an existing note.
   my $plain = run_script( $repo, ['--save'] );
 
   like $plain->{ stderr }, qr/note|exists|overwrite/i, 'a second --save without --force complains';
+  isnt $plain->{ exit }, 0, '[#47] and exits non-zero';
 
   my $forced = run_script( $repo, [ '--save', '--force' ] );
 
@@ -115,8 +115,7 @@ subtest '--quiet' => sub {
   cmp_ok length $quiet->{ stderr }, '<=', length $noisy->{ stderr },
     '--quiet does not produce more diagnostics than a normal run';
 
-  like $quiet->{ stdout }, qr/Done setting/,
-    '--quiet still prints the completion line (it only suppresses warnings)';
+  unlike $quiet->{ stdout }, qr/Done setting/, '[#47] --quiet silences the completion line too';
 
 };
 

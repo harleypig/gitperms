@@ -1,3 +1,13 @@
 #!/bin/sh
 
+# A note already on HEAD means git handed back an existing commit: same tree,
+# parents, message and second, as an amend that changed nothing git hashes
+# can. That note is the commit's record; post-rewrite updates it for an
+# amend, and a rebase replaying a commit unchanged must not lose it.
+if git notes --ref gitperms list HEAD >/dev/null 2>&1; then
+
+  exit 0
+
+fi
+
 "$(git rev-parse --git-common-dir)/hooks/handle_metadata" --save --quiet

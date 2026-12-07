@@ -34,7 +34,9 @@ tag triggers**. All four, plus the signing posture:
   The real consequence is **downstream, and delayed**: pre-commit consumers
   pin `rev:` to a tag, and pre-commit clones this repo *at that tag* to run
   `handle_metadata`. A tag is therefore a **distribution artifact** — which
-  is why tag protection is tracked ([#12][i12]) rather than assumed.
+  is why a `v*` tag is protected server-side against deletion and
+  re-pointing rather than left to this convention alone (`WORKFLOW.md` *Tag
+  protection*, [#12][i12]).
 
 ### The version line — pre-stable, first tag `v0.1.0`
 

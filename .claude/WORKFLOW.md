@@ -102,6 +102,55 @@ gh api repos/harleypig/gitperms/rulesets/20078758 \
   --method PUT --input .github/rulesets/protect-master.json
 ```
 
+## Tag protection
+
+Release tags are protected server-side by the **Protect Release Tags**
+ruleset, beside the branch one. The applied JSON at
+[`.github/rulesets/protect-tags.json`][tag-ruleset] is the record of *what*
+is enforced, and the same read-back caveat applies: fields GitHub echoes
+with their defaults are not drift.
+
+**Why it exists.** A tag here is a distribution artifact. Pre-commit
+consumers pin `rev:` to a tag and pre-commit clones this repository at that
+tag to run `handle_metadata`, so a tag deleted or moved changes the code
+other people's hooks run without their pin changing. The ruleset turns *a
+pushed tag is never moved* (`CONVENTIONS.md` *Versioning & tagging*) from a
+convention into a refusal.
+
+What the JSON cannot say — the repo-specific reasoning:
+
+**It covers `refs/tags/v*`, and nothing else.** The pattern is matched with
+`fnmatch`, and `*` does not cross a `/`, so `v0.1.0` is covered and the
+lightweight `end_refactor` tag from before any convention is not, which
+leaves it as it is. Any other tag beginning with `v` is covered too, and
+cannot be deleted once pushed, so a scratch tag never takes that prefix.
+
+**A matching tag cannot be deleted, force-pushed, or re-pointed.** The
+`deletion` rule blocks deletion, `non_fast_forward` blocks a force push, and
+`update` blocks any push to a matching tag that already exists, which is
+what stops a tag being moved to another commit whatever that commit's
+ancestry. `update_allows_fetch_and_merge` is `false` because it describes a
+branch pulling from its upstream, which a tag never does.
+
+**Creating a new `v*` tag is deliberately open.** Tags are cut by pushing
+them, by the maintainer and by an agent running the **release-tag** skill,
+so the ruleset carries no `creation` rule. Adding one would refuse every
+release.
+
+**No one bypasses it** (`bypass_actors: []`), matching the branch ruleset.
+A wrong tag is never fixed by moving it: the mistake gets a new tag
+(`CONVENTIONS.md` *Versioning & tagging*), so there is no legitimate
+operation for a bypass to allow. Undoing a tag therefore means editing the
+ruleset through the API first, and that cost is the point.
+
+To change the ruleset, edit the JSON and re-apply it by its id, read from
+`gh api repos/harleypig/gitperms/rulesets`:
+
+```bash
+gh api repos/harleypig/gitperms/rulesets/<id> \
+  --method PUT --input .github/rulesets/protect-tags.json
+```
+
 ## Merge and task autonomy
 
 **`auto-merge: enabled`**
@@ -132,10 +181,9 @@ acceptance criteria.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#10][i10] |
-| A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#10][i10] |
-| The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | [#10][i10] |
-| A tag-protection ruleset over `refs/tags/v*` (deletion, force-update) | The first release tag (`v0.1.0`) being cut — there is nothing to protect until a tag exists, and a tag here is a distribution artifact (pre-commit consumers pin `rev:`). | [#12][i12] |
+| A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#47][i47] |
+| A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#47][i47] |
+| The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | None open: recorded on [#10][i10], now closed, and not carried by [#47][i47]. |
 
 **Rejected, not deferred: the merge-finalization sentinel** (operator,
 2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's
@@ -169,9 +217,10 @@ the options with none. A hard override, if this repository declares one,
 still outranks this gate.
 
 [ruleset]: ../.github/rulesets/protect-master.json
+[tag-ruleset]: ../.github/rulesets/protect-tags.json
 [precommit]: ../.pre-commit-config.yaml
 [conv]: CONVENTIONS.md
 [i10]: https://github.com/harleypig/gitperms/issues/10
 [i11]: https://github.com/harleypig/gitperms/issues/11
-[i12]: https://github.com/harleypig/gitperms/issues/12
 [i33]: https://github.com/harleypig/gitperms/issues/33
+[i47]: https://github.com/harleypig/gitperms/issues/47

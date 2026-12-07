@@ -102,19 +102,36 @@ gh api repos/harleypig/gitperms/rulesets/20078758 \
   --method PUT --input .github/rulesets/protect-master.json
 ```
 
+## Merge and task autonomy
+
+**`auto-merge: enabled`**
+
+**`resolve-task: autonomous`**
+
+Both are the operator's grant (operator, 2026-12-06, [#11][i11]). An agent
+merges its own pull request once the required checks are green, without
+asking first, and starts a trivial or small task without the ask that
+otherwise comes before the work. Anything larger, unclear, or not green
+still stops and asks.
+
+What makes this safe here is *Branch protection* above: `master` requires
+`perlcritic` and `tier1`, so a red run still stops a merge, and every merge
+obeys the ruleset whether or not anyone was asked. The repository deletes
+head branches on merge, which merging this way relies on.
+
+Both are read first from the operator's per-repository settings store and
+then from these lines **on the default branch**, never the working tree, so
+the change that adds a line does not get its autonomy: it applies from the
+next pull request.
+
 ## Deferred work — decided, tracked, not forgotten
 
 Each row is a deliberate deferral: the decision and its precondition are
 recorded here, and the tracked issue carries the full reasoning and the
-acceptance criteria. The first two are **sentinels deliberately not
-declared** (operator, 2026-11-30, [#11][i11]). Each is named without its
-value, because a sentinel reader matches the full declaration wherever it
-appears and would take it as set.
+acceptance criteria.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| The auto-merge sentinel | The live ruleset requiring status checks ([#10][i10]) is **met**; what remains is the operator's decision to declare it. The sentinel exists to skip the manual merge gate *because* server-side checks make it redundant; without required checks it would remove the gate and substitute nothing. Read from the **default branch**, so it applies from the PR *after* the one that adds it; adopting it implies `deleteBranchOnMerge` (already enabled). | [#11][i11] |
-| The resolve-task sentinel, at its autonomous level | The live ruleset requiring status checks ([#10][i10]) is **met**; what remains is the operator's decision to declare it. CI runs the test suite as `tier1`, and a red run stops a merge. The sentinel lets trivial tasks land without an ask gate once CI is green, which is meaningful only because green is required. Also read from the **default branch**. | [#11][i11] |
 | A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#10][i10] |
 | A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#10][i10] |
 | The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | [#10][i10] |
@@ -123,13 +140,18 @@ appears and would take it as set.
 **Rejected, not deferred: the merge-finalization sentinel** (operator,
 2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's
 completed items, and this repository has no planning document — issues are
-its only tracker. It is named without its value for the same reason as the
-rows above.
+its only tracker. It is named without its value, because a sentinel reader
+matches the full declaration wherever it appears and would take it as set.
 
 Versioning and tagging policy lives in [`CONVENTIONS.md`][conv], where the
 **release-tag** skill reads it.
 
 ## Issue evaluation: local gates
+
+The gate below restates the decide-and-close level on purpose. The general
+configuration gives a decide-and-close gate this shape, and nothing checks a
+gate's body mechanically: it is applied by reading it, so the stance is
+written where it is applied.
 
 <!-- MD022 is off for the gate heading: the gate format puts `position:` on
 the line directly under it. -->

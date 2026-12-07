@@ -25,12 +25,15 @@ use POSIX 'mkfifo';
 
 our $NOTE_NS = 'gitperms';  # What namespace are we using for notes?
 
-# The largest note --set and --rewrite will read. Anyone who can push the
-# notes ref chooses a note's size, and every checkout pays to read it. --save
-# writes about 550 bytes a path, so this is room for some 30,000 tracked
-# paths.
+# The largest note --set and --rewrite will read unless gitperms.maxNoteBytes
+# says otherwise. Anyone who can push the notes ref chooses a note's size,
+# and every checkout pays to read it. --save writes about 550 bytes a path,
+# so this is room for some 30,000 tracked paths; a larger repository raises
+# the setting.
 
 use constant NOTE_MAX_BYTES => 16 * 1024 * 1024;
+
+our $MAX_BYTES_KEY = 'gitperms.maxNoteBytes';
 
 # The config key that lets --set restore setuid, setgid and sticky bits,
 # ownership and attribute flags. It is read only from git config, which a
@@ -650,6 +653,39 @@ sub restore_privileged {
 
 } ## end sub restore_privileged
 
+# The largest note to read, in bytes: gitperms.maxNoteBytes when the local
+# config sets it to a positive integer (git's k, m and g suffixes work),
+# NOTE_MAX_BYTES otherwise. Zero or a negative value is not a way to turn
+# the limit off: it is reported, like a value git cannot read, and the
+# default used. Read once a run, so a bad value is reported once.
+
+sub note_max_bytes {
+
+  state $limit = do {
+
+    my ( $out, $err, $syserr ) = run_cmd( qw( git config --type=int --get ), $MAX_BYTES_KEY );
+
+    my $unset = $syserr >> 8 == 1 && ! length $err;
+
+    if ( ! $syserr && $out =~ /\A[0-9]+\z/ && $out > 0 ) {
+
+      $out;
+
+    } else {
+
+      warn sprintf "Ignoring %s, which is not a positive number of bytes; using %d.\n%s",
+        $MAX_BYTES_KEY, NOTE_MAX_BYTES, length $err ? "$err\n" : q{}
+        if ! $unset;
+
+      NOTE_MAX_BYTES;
+
+    }
+  };
+
+  return $limit;
+
+} ## end sub note_max_bytes
+
 # The lstat of $name when a record of $type may be applied to it, or nothing
 # when it may not -- warned of unless --quiet, since a skipped record is not
 # an error. $tracked is HEAD's tree, from tree_entries.
@@ -840,7 +876,18 @@ sub write_note {
 
   # canonical keeps the key order stable so successive notes diff cleanly;
   # pretty keeps the note readable through `git notes show`.
-  print { $fh } JSON::PP->new->utf8->canonical->pretty->encode( $metadata );
+  my $json = JSON::PP->new->utf8->canonical->pretty->encode( $metadata );
+
+  print { $fh } $json;
+
+  # Said whatever --quiet asks: every clone with the same limit will refuse
+  # this note on checkout. git drops the trailing newline when it is shown.
+  my $limit = note_max_bytes();
+
+  warn sprintf "The %s note on %s is %d bytes, over the %d-byte limit, so --set will refuse it.\n"
+    . "To raise the limit in each clone that reads it:\n\n  git config %s <bytes>\n",
+    $NOTE_NS, $object, length( $json ) - 1, $limit, $MAX_BYTES_KEY
+    if length( $json ) - 1 > $limit;
 
   # git reads the file itself, so the buffer has to reach disk first.
   close $fh
@@ -883,8 +930,10 @@ sub read_note {
   return ( undef, sprintf 'git notes show %s: %s', describe_status( $syserr ), $err )
     if $syserr;
 
-  return ( undef, sprintf 'its note is larger than %d bytes', NOTE_MAX_BYTES )
-    if length $out > NOTE_MAX_BYTES;
+  my $limit = note_max_bytes();
+
+  return ( undef, sprintf 'its note is %d bytes, over the %d-byte limit %s sets', length $out, $limit, $MAX_BYTES_KEY )
+    if length $out > $limit;
 
   my $metadata = eval { JSON::PP->new->utf8->decode( $out ) };
 
@@ -1558,28 +1607,28 @@ sub get_note {
 
   }
 
-  # An old YAML note, one a line-based notes merge spliced together, one
-  # larger than any --save writes, or one with a record --set must not act
-  # on, is not ours to restore from -- and guessing at it could set wrong
-  # modes. Refuse the whole --set before touching any file.
+  my ( $commit ) = run_cmd( qw( git rev-parse --verify HEAD ) );
 
-  my ( $note, $problem );
+  # Checked before it is parsed: parsing is the cost the limit bounds. A
+  # larger note may be honest, so the way out is the setting, not --save.
+  my $limit = note_max_bytes();
 
-  if ( length $out > NOTE_MAX_BYTES ) {
+  die sprintf "The %s note on commit %s is %d bytes, over the %d-byte limit.\n"
+    . "Not setting metadata; no file was changed.\n\n"
+    . "To read larger notes in this clone, raise the limit:\n\n"
+    . "  git config %s <bytes>\n", $NOTE_NS, $commit, length $out, $limit, $MAX_BYTES_KEY
+    if length $out > $limit;
 
-    $problem = sprintf 'it is larger than %d bytes', NOTE_MAX_BYTES;
+  # An old YAML note, one a line-based notes merge spliced together, or one
+  # with a record --set must not act on, is not ours to restore from -- and
+  # guessing at it could set wrong modes. Refuse the whole --set before
+  # touching any file.
 
-  } else {
+  my $note = eval { JSON::PP->new->utf8->decode( $out ) };
 
-    $note = eval { JSON::PP->new->utf8->decode( $out ) };
-
-    $problem = defined $note ? note_problem( $note ) : 'it does not parse';
-
-  }
+  my $problem = defined $note ? note_problem( $note ) : 'it does not parse';
 
   if ( defined $problem ) {
-
-    my ( $commit ) = run_cmd( qw( git rev-parse --verify HEAD ) );
 
     die "The $NOTE_NS note on commit $commit is not valid gitperms JSON: $problem.\n"
       . "Not setting metadata; no file was changed.\n\n"

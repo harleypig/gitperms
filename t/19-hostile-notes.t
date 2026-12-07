@@ -425,21 +425,80 @@ subtest 'a note above the size cap is refused before it is parsed' => sub {
 
   is $sized->( $cap + 1 ), $cap + 1, 'a note one byte over the cap is in place';
 
+  my $victim = File::Spec->catfile( $repo->{ root }, 'victim' );
+
   my $result = run_script( $repo, [ '--set', '--quiet' ] );
 
   isnt $result->{ exit }, 0, '--set exits non-zero';
 
-  like $result->{ stderr }, qr/larger than $cap bytes/, 'the message names the limit';
+  my $over = $cap + 1;
 
-  is mode_of( File::Spec->catfile( $repo->{ root }, 'victim' ) ), '0600', 'no file was changed';
+  like $result->{ stderr }, qr/is $over bytes, over the $cap-byte limit/, 'the message gives the size and the limit';
 
-  is $sized->( $cap ), $cap, 'a note exactly at the cap is in place';
+  like $result->{ stderr }, qr/git config gitperms\.maxNoteBytes/, '...and names the setting';
+
+  unlike $result->{ stderr }, qr/--save/, '...and does not suggest rewriting the note';
+
+  is mode_of( $victim ), '0600', 'no file was changed';
+
+  # A larger repository raises the limit, with git's own suffixes.
+  git_in( $repo, qw( config gitperms.maxNoteBytes 32m ) );
 
   $result = run_script( $repo, [ '--set', '--quiet' ] );
 
-  is $result->{ exit }, 0, 'a note at the cap is accepted';
+  is $result->{ exit }, 0, 'a raised limit accepts the note';
 
-  is mode_of( File::Spec->catfile( $repo->{ root }, 'victim' ) ), '0640', '...and applied';
+  is mode_of( $victim ), '0640', '...and applies it';
+
+  # The boundary, cheaply, under a small limit.
+  git_in( $repo, qw( config gitperms.maxNoteBytes 4096 ) );
+
+  is $sized->( 4097 ), 4097, 'a note one byte over a 4096-byte limit is in place';
+
+  chmod 0600, $victim;
+
+  $result = run_script( $repo, [ '--set', '--quiet' ] );
+
+  isnt $result->{ exit }, 0, 'it is refused';
+
+  is $sized->( 4096 ), 4096, 'a note exactly at the limit is in place';
+
+  $result = run_script( $repo, [ '--set', '--quiet' ] );
+
+  is $result->{ exit }, 0, 'it is accepted';
+
+  is mode_of( $victim ), '0640', '...and applied';
+
+  # A value git cannot read, or one that would switch the limit off, falls
+  # back to the default and says so.
+  is $sized->( 4097 ), 4097, 'a 4097-byte note is back in place';
+
+  for my $bad ( qw( lots 0 -1 ) ) {
+
+    git_in( $repo, 'config', 'gitperms.maxNoteBytes', $bad );
+
+    chmod 0600, $victim;
+
+    $result = run_script( $repo, [ '--set', '--quiet' ] );
+
+    is $result->{ exit }, 0, "maxNoteBytes=$bad: the default limit is used";
+
+    like $result->{ stderr }, qr/Ignoring gitperms\.maxNoteBytes/, "maxNoteBytes=$bad: reported, even under --quiet";
+
+    is mode_of( $victim ), '0640', "maxNoteBytes=$bad: the note was applied";
+
+  }
+
+  # --save warns when it writes a note this clone will refuse.
+  git_in( $repo, qw( config gitperms.maxNoteBytes 1k ) );
+
+  my $save = run_script( $repo, [ '--save', '--force', '--quiet' ] );
+
+  is $save->{ exit }, 0, '--save still writes the note';
+
+  like $save->{ stderr }, qr/over the 1024-byte limit, so --set will refuse it/, '--save warns, even under --quiet';
+
+  like $save->{ stderr }, qr/git config gitperms\.maxNoteBytes/, '...and names the setting';
 
 };
 

@@ -1,0 +1,28 @@
+{
+    "bypass_actors": [],
+    "conditions": {
+        "ref_name": {
+            "exclude": [],
+            "include": [
+                "refs/tags/v*"
+            ]
+        }
+    },
+    "enforcement": "active",
+    "name": "Protect Release Tags",
+    "rules": [
+        {
+            "type": "deletion"
+        },
+        {
+            "type": "non_fast_forward"
+        },
+        {
+            "parameters": {
+                "update_allows_fetch_and_merge": false
+            },
+            "type": "update"
+        }
+    ],
+    "target": "tag"
+}

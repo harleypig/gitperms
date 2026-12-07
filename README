@@ -5,14 +5,15 @@ Git records a file's content and whether it is executable, and nothing else.
 gitperms records the rest of a tracked file's metadata in a git note on each
 commit, and puts it back when you check that commit out:
 
-  - the full permission bits, including setuid, setgid and sticky
-  - owner and group
+  - the permission bits
   - access and modification times
-  - ext2-style attribute flags (the ones chattr(1) sets)
-  - hard links between tracked files
-  - device files and fifos
+  - hard links between tracked files with the same content
   - the SELinux context, restored with restorecon(8) when SELinux is
     enforcing
+
+It also records setuid, setgid and sticky bits, owner and group, and
+ext2-style attribute flags (the ones chattr(1) sets), but puts those back
+only in a repository where you turn that on; see "Trusting the notes".
 
 The notes live under `refs/notes/gitperms`, so they travel with the
 repository when you push and fetch.
@@ -20,8 +21,16 @@ repository when you push and fetch.
 Status
 ------
 
-gitperms needs only git and Perl 5.14 or later, with no modules beyond
-those Perl ships with, and it runs on Linux.
+gitperms needs only git 2.18 or later and Perl 5.14 or later, with no
+modules beyond those Perl ships with, and it runs on Linux. It is released
+under the MIT License; see `LICENSE`.
+
+Releases are tagged `vX.Y.Z`, starting at `v0.1.0`. The `v0` line is
+pre-stable: until `1.0.0`, any release can change the note format, the
+options of `handle_metadata` or the hooks in a way that breaks what you
+have, and such a release raises only the middle number. Read what changed
+before moving to a new `0.y` release, and pin an exact tag rather than a
+range.
 
 Notes are stored as JSON. Notes in the YAML format that the earlier code
 wrote are not read, and there is no conversion: checking out a commit whose
@@ -50,10 +59,10 @@ not needed after that. It refuses to run, and changes nothing, when:
     already exists.
 
 When hooks already exist, add gitperms to them by hand. Each gitperms hook
-is a one-line script that calls `handle_metadata`. Step 1 of "Updating an
+is a short script that calls `handle_metadata`. Step 1 of "Updating an
 earlier install" shows where each file goes, but its `cp` replaces existing
-hooks, so copy those lines into your own hooks instead. Then add the three
-config lines shown in the next section.
+hooks, so copy each gitperms hook's lines into your own hook of the same
+name instead. Then add the three config lines shown in the next section.
 
 What setup changes
 ------------------
@@ -114,14 +123,83 @@ In a linked worktree, where `.git` is a file, name the tool through git:
 
     "$(git rev-parse --git-common-dir)/hooks/handle_metadata" --set
 
-`--force` replaces a note that is already there. `--help` lists the other
+`--force` replaces a note that is already there; without it, `--save` on a
+commit that has a note fails and changes nothing. `--help` lists the other
 options.
+
+The hooks run the tool with `--quiet`, so a checkout prints nothing from
+gitperms unless the commit has no note or something fails. Run `--set` by
+hand to see what it changes, skips and leaves out. A message that tells you
+to run the tool names it by its full path, so it works from anywhere.
 
 Saving and restoring both skip a file with uncommitted changes to its
 content: it is work in progress, and not gitperms' to record or overwrite.
 A file whose only change is its mode is not skipped, since repairing that
-is what the tool is for. Restoring an owner or group you do not belong to
-needs root; without it gitperms warns and carries on with the rest.
+is what the tool is for.
+
+When a commit's note cannot be used, `--set` refuses all of it and changes
+no file: a note that is not gitperms JSON, one over the size limit, or one
+that fails the checks in "Trusting the notes". The checkout itself has
+already happened, but the `post-checkout` hook fails, so git exits
+non-zero.
+
+Trusting the notes
+------------------
+
+A note you fetch is a set of instructions your machine carries out at the
+next checkout, merge or `--set`. Anyone who can push `refs/notes/gitperms`
+to the remote can change the note on any commit, including commits you
+already have, and the branch protection most hosts offer covers branches,
+not notes. So `--set` checks a note against your working tree first:
+
+  - It refuses the whole note when a record names an absolute path or a
+    path with a `..` or `.git` component, when a field is malformed, or
+    when the note is over the size limit (below).
+  - It applies a record only to a path HEAD tracks, only when the file on
+    disk is the type the note records, and never through a symbolic link.
+    It skips any other record, with a warning unless `--quiet`.
+  - It rejoins hard links only between tracked files with the same
+    content, and it never creates device files or fifos.
+  - It restores no setuid, setgid or sticky bit, owner, group or attribute
+    flag unless you turn that on (below).
+
+That limits what a note can do; it does not make a note harmless. A note
+can still give any tracked file any ordinary mode, writable by everyone or
+readable by no one, and any times.
+
+Setuid, setgid and sticky bits, owner and group, and attribute flags are
+recorded by `--save` in every repository, and applied only where you say:
+
+    git config gitperms.restorePrivileged true
+
+This is a true-or-false setting read from git config, at any scope you
+choose (`--global` turns it on for every repository). A fetch never writes
+git config, so no note can turn it on. Turning it on says you trust
+everyone who can push notes to that remote with those bits on your files.
+Even then, giving a file to another owner needs root; without it gitperms
+warns and carries on with the rest.
+
+Where it is off, `--set` restores a file's ordinary bits and clears the
+others, so a commit you make there records the file without them.
+
+Fetch gitperms notes only from a remote where you trust everyone with push
+access, and never run a checkout, pull or `--set` as root in a clone whose
+notes come from a remote you do not control. To read a note before it is
+applied, fetch without checking out and show it, here for the remote's
+`master`:
+
+    git fetch
+    git notes --ref=gitperms show origin/master
+
+To stop fetching notes from a remote, remove its notes line:
+
+    git config --unset remote.origin.fetch '^refs/notes/gitperms:'
+
+The size limit is 16 MiB, room for some 30,000 tracked files, and `--save`
+warns when it writes a note over it. To read larger notes in a clone, raise
+it (git's `k`, `m` and `g` suffixes work):
+
+    git config gitperms.maxNoteBytes 64m
 
 Amend and rebase
 ----------------
@@ -160,12 +238,19 @@ One case is not covered: a mode you change at an `edit` stop does not
 survive if a later fixup in the same rebase rewrites that file's content.
 The file gets the fixup's original record instead.
 
-The rebase fixes the notes, not the files: the files still hold the
-checkout's modes when it finishes. Restore them before your next commit, or
-that commit's note records the wrong modes. From the top level of the main
-checkout:
+When a rebase finishes, the `post-rewrite` hook also restores the files
+from the new HEAD's note, so your next commit does not record the
+checkout's modes. It does not run at an `edit` stop or a conflict stop,
+where the files hold the checkout's modes until the rebase finishes. Hooks
+installed by an earlier `setup` do not do this; see "Updating an earlier
+install". Two cases are not restored:
 
-    .git/hooks/handle_metadata --set
+  - `git rebase --apply` writes no notes for the commits it rebases, so
+    there is nothing to restore from, and gitperms says the commit has no
+    note.
+  - A file `--autostash` set aside comes back at git's default mode, and
+    `--set` skips it while its changes are uncommitted. Set its mode back
+    by hand before you commit it.
 
 Updating an earlier install
 ---------------------------
@@ -175,11 +260,14 @@ the hooks exist. An install made by an earlier `setup` can need one or both
 of these steps; each starts with a check, run from the top level of the
 main checkout.
 
-Step 1: the hooks and the tool. An install made before the `post-rewrite`
-hook existed lacks it, and its other hooks and `handle_metadata` are out of
-date too. It needs this step if the check prints `missing`:
+Step 1: the hooks and the tool. Do this whenever you update your gitperms
+clone: an older `handle_metadata` applies setuid bits and ownership from
+any note without being asked. An install whose `post-rewrite` hook is
+missing, or does not restore the files after a rebase, is certainly out of
+date; the check prints `out of date` for one:
 
-    test -e "$(git rev-parse --git-path hooks)/post-rewrite" || echo missing
+    hooks=$(git rev-parse --git-path hooks)
+    grep -qs -e --set "$hooks"/post-rewrite || echo out of date
 
 Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
 tool. The hooks go in the directory git runs hooks from, which is
@@ -193,6 +281,9 @@ in `.git/hooks`:
     cp /path/to/gitperms/handle_metadata .git/hooks/
     chmod 0755 "$hooks"/post-commit "$hooks"/post-checkout \
        "$hooks"/post-rewrite .git/hooks/handle_metadata
+
+If you added gitperms to hooks of your own, the first `cp` would replace
+them: copy the changed gitperms lines into them instead.
 
 Run the check again; it should print nothing.
 

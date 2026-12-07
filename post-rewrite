@@ -1,3 +1,15 @@
 #!/bin/sh
 
-"$(git rev-parse --git-common-dir)/hooks/handle_metadata" --rewrite "$1" --quiet
+script="$(git rev-parse --git-common-dir)/hooks/handle_metadata"
+
+"$script" --rewrite "$1" --quiet
+
+# A rebase checks out every commit it replays, so it leaves the files at the
+# modes a checkout gives (a recorded 0700 comes back 0755), and the next
+# commit would record those. git runs this once, after the last commit is
+# replayed and before an autostash is put back; an amend writes no file.
+if [ "$1" = rebase ]; then
+
+  "$script" --set --quiet
+
+fi

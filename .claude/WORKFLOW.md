@@ -161,8 +161,8 @@ Both are the operator's grant (operator, 2026-12-06, [#11][i11]). An agent
 merges its own pull request once the required checks are green, without
 asking first, and starts a trivial or small task without the ask that
 otherwise comes before the work. Anything unclear or not green still stops
-and asks, and so does anything larger, apart from the trial at the end of
-this section.
+and asks. So does any task larger than small, except a medium one that the
+trial at the end of this section covers.
 
 What makes this safe here is *Branch protection* above: `master` requires
 `perlcritic` and `tier1`, so a red run still stops a merge, and every merge
@@ -176,12 +176,13 @@ next pull request.
 
 **A medium-task trial is also running, until 2027-01-15** (operator,
 2026-12-22, [#58][i58]). It is declared in the operator's per-repository
-settings store, not here. While it is open, a medium task may start without
-the ask, but only if it meets every one of the trial's criteria: among them,
-its approach is settled in the issue, it is easy to reverse, it stays within
-one area, and it changes nothing that can refuse work. The full criteria,
-and what closes the trial early, are in the global config. Any other medium
-task, and every large one, still stops and asks.
+settings store, not here. While the trial is open, a medium task may start
+without the ask, but only if it meets every one of the trial's criteria.
+Among them, the task's approach must be settled in the issue, and the task
+must be easy to reverse, stay within one area, and change nothing that can
+refuse work. The full criteria, and what closes the trial early, are in the
+global config. Any other medium task, and every large one, still stops and
+asks.
 
 The `resolve-task` line above stays as the fallback, so while the trial runs
 the store and this file differ on purpose. From 2027-01-15 the store's value

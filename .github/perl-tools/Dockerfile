@@ -9,4 +9,8 @@
 # The operator publishes perl-tools, which carries Perl::Critic. It has
 # no :latest tag; the tag is explicit and the digest pins it, so a re-pushed
 # tag cannot change what runs. Keep exactly one FROM line.
+#
+# An image scanner pointed at this file reports a missing USER and a missing
+# HEALTHCHECK (Trivy's DS-0002 and DS-0026). Neither applies: no image is
+# built from it, so there is nothing for either instruction to configure.
 FROM ghcr.io/harleypig/perl-tools:1.0.3@sha256:61ae2f8d0db7a74275b6818c5b010e968c1ce7c1428a088587c6ea960a21e7b7

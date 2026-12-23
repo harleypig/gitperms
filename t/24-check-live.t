@@ -2,9 +2,10 @@
 
 # .github/rulesets/check-live.sh, the comparison of the ruleset records with
 # the live rulesets, run against a stand-in for gh that answers from files.
-# Nothing here reaches the network or reads a token. The script is copied
-# beside records of its own, because it compares the records in its directory
-# and the repository's own change with the policy they hold.
+# Nothing here reaches the network or reads a token. The script compares
+# the records in its own directory, so it is copied beside records written for
+# the test: the repository's own records change whenever the policy they hold
+# does.
 
 use strict;
 use warnings;
@@ -97,8 +98,9 @@ sub ruleset {
 
 #-------------------------------------------------------------------------------
 # Runs check-live.sh with the rulesets of @$records as its records and those
-# of @$live as the live ones, numbered from 1. Options: no_list, the list
-# request fails; unread, the number of a listed ruleset that cannot be read.
+# of @$live as the live ones, numbered from 1. Options: no_list makes the
+# list request fail; unread is the number of a listed ruleset that cannot be
+# read.
 # Returns ( $stdout, $stderr, $exit ).
 
 sub check_live {
@@ -176,7 +178,7 @@ subtest 'records that match the live rulesets' => sub {
 
   like $out, qr/^\Q$_\E: matches the live ruleset$/m, "$_ is reported as matching" for qw( 1.json 2.json );
 
-  unlike $out, qr/::error::/, 'and no error is';
+  unlike $out, qr/::error::/, 'and no error is reported';
 
 };
 
@@ -216,7 +218,7 @@ subtest 'fields at their default count as missing, on both sides' => sub {
 
   ( $out, $err, $exit ) = check_live( [$record], [ ruleset( rules => [ { type => 'deletion' } ] ) ] );
 
-  is $exit, 0, 'nor is a default only the record states'
+  is $exit, 0, 'a default that only the record states is not a difference either'
     or diag "$out$err";
 
 };
@@ -237,12 +239,12 @@ subtest 'a live ruleset that differs from its record' => sub {
 
   ( $out, $err, $exit ) = check_live( [ ruleset( rules => [ { type => 'deletion' } ] ) ], [$switched_on] );
 
-  is $exit, 1, 'a flag switched on that the record does not have is a difference'
+  is $exit, 1, 'a flag that is on live but missing from the record is a difference'
     or diag "$out$err";
 
 };
 
-subtest 'a record and a live ruleset without each other' => sub {
+subtest 'a record or a live ruleset with no counterpart' => sub {
 
   my ( $out, $err, $exit ) = check_live( [ ruleset() ], [$tags] );
 
@@ -286,7 +288,7 @@ subtest 'rulesets that cannot be read' => sub {
 
   ( $out, $err, $exit ) = check_live( [ ruleset(), $tags ], [ ruleset(), $tags ], unread => 2 );
 
-  is $exit, 2, 'so does one ruleset that cannot be read'
+  is $exit, 2, 'one ruleset that cannot be read exits 2'
     or diag "$out$err";
 
   like $out,   qr/^::error::could not read ruleset 2$/m, 'naming it';
@@ -294,7 +296,7 @@ subtest 'rulesets that cannot be read' => sub {
 
   ( $out, $err, $exit ) = check_live( [], [ ruleset() ] );
 
-  is $exit, 2, 'and so does a directory with no records'
+  is $exit, 2, 'a directory with no records exits 2'
     or diag "$out$err";
 
 };

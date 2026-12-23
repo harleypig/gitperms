@@ -284,7 +284,8 @@ SKIP: {
 
   subtest 'set_note without --force over an existing note' => sub {
 
-    # --create-on-missing above left a note, which would refuse the first one.
+    # The --create-on-missing subtest left a note on HEAD, and set_note
+    # without --force would not replace it with the first note below.
     git_in( $repo, 'notes', '--ref', 'gitperms', 'remove', 'HEAD' );
 
     $pkg->can( 't_set_metadata' )->( { sha => { 1 => { name => ['plain'] } } } );

@@ -294,8 +294,8 @@ sub installed_repo {
 
 #-------------------------------------------------------------------------------
 # path -> chmod from the note on $rev (HEAD by default), or undef when there
-# is no usable note. $dir is the work tree $rev is read from, for a linked
-# one whose HEAD differs; the repository's own by default.
+# is no usable note. $rev is resolved in the work tree $dir, by default the
+# repository's own; pass a linked work tree to read the note on its HEAD.
 
 sub note_modes {
 

@@ -3,9 +3,9 @@
 # perlcritic at --severity 4, gated against a checked-in baseline.
 #
 # A plain "fail on any violation" gate is not usable here: handle_metadata
-# breaks a policy at severity 4 on purpose, and t/perlcritic.baseline lists
-# each such violation with its reason. A check that is always red would either
-# wedge the branch ruleset or train everyone to ignore it.
+# has severity 4 violations that are there on purpose, and
+# t/perlcritic.baseline lists each one with its reason. A check that is always
+# red would either wedge the branch ruleset or train everyone to ignore it.
 #
 # So the gate is differential. The current violations, reduced to
 # <file> <policy> and sorted, are compared against the baseline:

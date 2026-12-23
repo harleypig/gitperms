@@ -47,8 +47,8 @@ LOOP_MB=${TIER3_LOOP_MB:-64}
 # The half that needs only docker's default capabilities: root inside the
 # container, no --privileged.
 #
-# Both halves are called only from the line commented out at the end of this
-# file until tier 3 has tests, hence the SC2329 (never invoked) exceptions.
+# The only call to either half is the last line of this file, commented out
+# until tier 3 has tests, hence the SC2329 (never invoked) exceptions.
 # shellcheck disable=SC2329
 run_capable() {
 

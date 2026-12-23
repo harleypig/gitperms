@@ -22,12 +22,15 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
 
-  # The perl-tools image the perlcritic job runs. Dependabot cannot read the
-  # image out of the workflow, so it lives in this one-line Dockerfile, which
-  # the workflow reads. GHCR exposes no publication dates, so Dependabot
-  # skips the cooldown for this entry; it is stated for uniformity.
+  # The images the CI jobs run. Dependabot cannot read an image out of a
+  # workflow's `run:` step, so each one lives in its own one-line Dockerfile,
+  # which the workflow reads. GHCR exposes no publication dates, so Dependabot
+  # skips the cooldown for the images there; it is stated for uniformity.
   - package-ecosystem: "docker"
-    directory: "/.github/perl-tools"
+    directories:
+      - "/.github/actionlint"
+      - "/.github/perl-tools"
+      - "/.github/zizmor"
     schedule:
       interval: "monthly"
     cooldown:
@@ -35,3 +38,21 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+
+  # The pre-commit release that CI installs. requirements.txt is compiled from
+  # requirements.in, and Dependabot recompiles it, hashes included.
+  - package-ecosystem: "pip"
+    directory: "/.github/pre-commit"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]

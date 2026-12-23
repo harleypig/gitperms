@@ -1,0 +1,57 @@
+name: Ruleset drift
+
+# Compares the records in .github/rulesets/ with the live rulesets. It runs
+# weekly because a live ruleset is changed through the API or the settings
+# page, which leaves no commit to trigger on. The paths filter is safe because
+# this workflow backs no required check.
+#
+# A pull request that edits a record is red here until the edited record has
+# been applied to the live ruleset.
+#
+# Reading a public repository's rulesets needs only the metadata access every
+# GITHUB_TOKEN has. bypass_actors needs write access to the ruleset, which
+# this job does not ask for, so a run reports it as not compared.
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/rulesets/**'
+      - '.github/workflows/ruleset-drift.yml'
+  pull_request:
+    paths:
+      - '.github/rulesets/**'
+      - '.github/workflows/ruleset-drift.yml'
+  schedule:
+    - cron: '41 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Same shape as ci.yml: pull requests cancel stale runs, nothing else does.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+
+  ruleset-drift:
+    name: ruleset-drift
+    runs-on: ubuntu-24.04
+    # The first run took 9 s (2026-12-22); the rest of the limit is room for a
+    # slow API.
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare the records with the live rulesets
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/rulesets/check-live.sh "$GITHUB_REPOSITORY"

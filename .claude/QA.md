@@ -5,37 +5,53 @@ command behind each one that runs. The test suite's own layout and policy
 are in [`TESTS.md`][tests]; this file says which checks exist and which do
 not.
 
-Status vocabulary: **Active** (in place, command named), **Planned** (a
-decision to build it, linked to its issue), **Off** (deliberately not done,
-with the reason), **N/A** (does not apply to a command-line tool run from
-git hooks), **Missing** (applies, nothing checks it, and nobody has decided
-whether to build it). A dimension listing more than one status has parts
-that differ, and each part says which.
+Status vocabulary: **Active** (in place, with the command that runs it or the
+mechanism that enforces it named), **Planned** (a decision to build it, linked
+to its issue), **Off** (deliberately not done, with the reason), **N/A** (does
+not apply to a command-line tool run from git hooks), **Missing** (applies,
+nothing checks it, and nobody has decided whether to build it). A dimension
+listing more than one status has parts that differ, and each part says which.
 
-`./run-tests 1`, `./t/perlcritic.sh`, the dependency guard and the
-complexity run below were run on 2026-12-06 against `master` at 8bcef07, and
-passed unless the entry says otherwise. The pre-commit hooks and the
-`workflow-lint` workflow were not run for this doc; they are described from
-the configuration that adds them.
+`./run-tests 1`, `./t/perlcritic.sh`, the dependency guard, the complexity
+run, the pre-commit hooks and `.github/rulesets/check-live.sh` were run on
+2026-12-23 against `master` at 2f7cb48, and passed unless the entry says
+otherwise. The `workflow-lint` workflow was not run by hand; its latest runs
+on GitHub passed.
 
 ## The checks that are never skipped
 
-Both of these finish in seconds, so no hurry justifies dropping them:
+Together these take about a minute, so no hurry justifies dropping them:
 
 ```sh
-./run-tests 1          # tier 1: the whole host suite, about ten seconds
+./run-tests 1          # tier 1: the whole host suite, most of the minute
 ./t/perlcritic.sh      # perlcritic, differential against the baseline
 ```
+
+Tier 1's time is measured, not guessed: across the 32 successful CI runs of
+2026-12-23, its step took 30 to 72 seconds, with a median of 46. To measure
+it again, read the step's start and end times from a run with
+`gh run view <id> --json jobs`.
 
 `t/perlcritic.sh` needs `perlcritic` on `PATH`, or `PERLCRITIC` naming a
 wrapper. CI's wrapper runs the digest-pinned `perl-tools` image; running the
 script through that same image locally gives the same result as CI.
 
-`.pre-commit-config.yaml` holds check-only hooks that run on every commit
-once `pre-commit install` has run in a clone: `no-commit-to-branch` for
+`.pre-commit-config.yaml` holds check-only hooks: `no-commit-to-branch` for
 `master`, merge-conflict, large-file, case-conflict, symlink, shebang,
-line-ending, YAML and JSON checks, private-key detection, and a gitleaks
-scan. To run them by hand:
+line-ending, YAML, JSON and Markdown checks, private-key detection, and a
+gitleaks scan. They run in two places:
+
+- **On every commit**, over the files it changes, in a clone where
+  `pre-commit install` has run. The gitleaks hook always scans the whole
+  tree.
+- **In CI**, over every tracked file, as the `pre-commit` job. It skips
+  `no-commit-to-branch`, which would fail on `master` itself.
+
+Two hooks need a flag to check anything outside a local commit.
+`check-merge-conflict` otherwise looks only while a merge or rebase is in
+progress, and `check-added-large-files` only at newly staged files.
+
+To run the hooks by hand:
 
 ```sh
 pre-commit run --all-files
@@ -54,22 +70,28 @@ pre-commit run --all-files
   `t/` are POSIX shell, and no formatter has been chosen or declined for
   them.
 
-### 2. Lint — Active (Perl, workflows), Planned (shell), Missing (Markdown)
+### 2. Lint — Active (Perl, workflows, Markdown), Planned (shell)
 
 - **Perl: Active.** `./t/perlcritic.sh`, and the CI job `perlcritic`.
   Output on this run: `perlcritic: severity 4, 1 known violation(s), none
   new`. The gate is differential; see *The perlcritic decision*, below.
 - **GitHub Actions workflows: Active.** The `workflow-lint` workflow runs
-  actionlint and zizmor when a file under `.github/workflows/` or the
-  Dependabot configuration changes ([#35][i35]). It backs no required check.
+  actionlint and zizmor when a workflow, the Dependabot configuration or
+  either tool's image pin changes, and once a week. zizmor runs online; see
+  *Security*, below, for what that adds. It backs no required check.
+- **Markdown: Active.** The `markdownlint-docker` pre-commit hook checks every
+  tracked Markdown file against `.markdownlint.json`:
+
+  ```sh
+  pre-commit run markdownlint-docker --all-files
+  ```
+
 - **Shell: Planned, [#47][i47].** That issue tracks adding a shellcheck
   hook. Run by hand on 2026-12-22, shellcheck v0.11.0 finds `setup`, the
   git hooks and `t/perlcritic.sh` clean, and reports info-level notes on
   `run-tests` and the tier 2 and tier 3 runners. Those are settled in the
   change that adds the hook; *Deferred work* in
   [`WORKFLOW.md`][workflow] lists them.
-- **Markdown: Missing.** `.markdownlint.json` is committed and nothing runs
-  it.
 
 ### 3. Type-check — N/A
 
@@ -97,13 +119,21 @@ whether to gate them.
   ! grep -nE '^\s*use\s+(Linux::|IPC::Run3|File::Touch|Unix::Mknod|YAML|Term::ReadKey)' handle_metadata
   ```
 
-  The CI image and the actions are pinned by digest or commit, and a
-  Dependabot configuration proposes updates to both ([#35][i35]).
-  Dependabot alerts and security updates are enabled in the repository
-  settings.
+  The images the workflows name are pinned by digest, the actions by commit,
+  and the pre-commit release by hash. Dependabot proposes updates to all
+  three: each image is named in a one-line Dockerfile under `.github/`, where
+  Dependabot can read it. The hooks in `.pre-commit-config.yaml` are pinned by
+  tag, and `pre-commit autoupdate` refreshes all of them but gitleaks, whose
+  image tag is edited by hand.
+- **Known-vulnerable actions: Active.** Dependabot raises no alert for an
+  action pinned to a commit, so zizmor's online audit in `workflow-lint` is
+  what reports one. It runs weekly as well as on change, because an advisory
+  can be published when nothing here has changed. Dependabot alerts and
+  security updates are enabled in the repository settings.
 - **Secrets: Active.** GitHub secret scanning and push protection are
-  enabled, as read back from the API on 2026-12-06. Locally, the pre-commit
-  configuration runs gitleaks and private-key detection.
+  enabled, as read back from the API on 2026-12-23. The pre-commit hooks run
+  gitleaks and private-key detection on each commit and in CI. They read the
+  files as they stand, not the history.
 - **Static analysis for security flaws: Missing.** perlcritic catches some
   unsafe idioms, but no security-focused scan runs, and none has been
   chosen or declined.
@@ -156,42 +186,56 @@ There is no running service to monitor. Graceful failure (a missing note,
 an unwritable file, a repository in an odd state) is a behaviour of the
 tool, and tier 1 tests it as such.
 
-### 12. Build — N/A (compile), Active (install), Planned and Missing (upgrade, uninstall)
+### 12. Build — N/A (compile), Active (install), Planned (upgrade), Missing (uninstall)
 
 - **Compile: N/A.** The script runs in place; `t/00-compile.t` checks that
   it and `setup` parse.
 - **Install: Active.** `setup` installing the hooks and the git
   configuration is exercised by tier 1.
-- **Upgrade: Planned, in part, [#25][i25].** That issue tracks re-running
-  `setup` to migrate an existing clone's configuration. There is no
-  upgrade path from the legacy code and none is intended (see
-  [`CONVENTIONS.md`][conv] *No backward-compatibility obligation*).
+- **Upgrade: Planned, [#66][i66].** Updating an install is a procedure done
+  by hand, on `docs/updating-and-recovery.md`, because `setup` refuses once
+  the hooks exist. Nothing runs that procedure's commands yet; the issue
+  tracks a tier 1 test that does. There is no upgrade path from the legacy
+  code and none is intended (see [`CONVENTIONS.md`][conv] *No
+  backward-compatibility obligation*).
 - **Uninstall: Missing.** No uninstall path exists, and none has been
   decided on.
 
-### 13. Documentation — Missing
+### 13. Documentation — Active (Markdown lint), Planned (one page), Missing (the rest)
 
-- **User-facing: Missing.** `README.md` and the pages under `docs/` are the
-  user documentation. Nothing checks them against the code, and no check has
-  been chosen or declined.
-- **Markdown lint: Missing**, as under Lint.
+`README.md` is the front door, and the pages under `docs/` hold the detail.
+Together they are the user documentation.
 
-### 14. Code review — Active, informal
+- **Markdown lint: Active**, as under Lint. It checks form only.
+- **Agreement with the code: Planned for one page, [#66][i66].** That issue
+  tracks a test that runs the commands on `docs/updating-and-recovery.md`.
+- **Agreement with the code, everywhere else: Missing.** Nothing checks
+  `README.md` or the other pages, and no check has been chosen or declined.
 
-A solo repository. The **Protect Master Branch** ruleset requires a pull
-request with zero approvals, squash merges only, resolved threads, and the
-`perlcritic` and `tier1` checks passing, so every change passes through a
-PR that can be read; review itself is informal.
+### 14. Code review — Active (pull request), Off (required approval)
+
+- **Pull request: Active.** The **Protect Master Branch** ruleset enforces
+  it: every change to `master` goes through a pull request, squash-merged,
+  with its threads resolved and the required checks passing.
+- **Required approval: Off.** The ruleset asks for zero approvals. This
+  repository has one maintainer, and GitHub does not let an author approve
+  their own pull request, so requiring one would block every merge. Nothing
+  enforces that a review took place.
 
 ### 15. CI — Active
 
 - **Jobs: Active.** `.github/workflows/ci.yml` runs `perlcritic` and
-  `tier1` on every pull request and push to `master`.
+  `tier1`, and the pre-commit hooks as `pre-commit`, on every pull request
+  and push to `master`. `workflow-lint.yml` and `ruleset-drift.yml` run when
+  the files they cover change, and weekly.
 - **Required checks: Active.** The **Protect Master Branch** ruleset
   requires `perlcritic` and `tier1`, both pinned to the GitHub Actions app,
-  so a pull request cannot merge until both pass. The live ruleset matches
-  its record, `.github/rulesets/protect-master.json`, as read back from the
-  API on 2026-12-06.
+  so a pull request cannot merge until both pass. No other job is required.
+- **Ruleset drift: Active.** The `ruleset-drift` job runs
+  `.github/rulesets/check-live.sh`, which fails when a record under
+  `.github/rulesets/` and its live ruleset differ. What it cannot see, and
+  the order it sets for changing a ruleset, are in [`WORKFLOW.md`][workflow]
+  *Branch protection*.
 
 ### 16. Safety — Missing
 
@@ -206,12 +250,13 @@ or the limits it must stay within.
 the set of violations *changes* against `t/perlcritic.baseline`.
 
 **Why not an absolute gate.** An absolute severity-4 gate is red on the
-current code: run directly on 2026-12-06, it exits 2 with two
-`Variables::RequireLocalizedPunctuationVars` hits in `handle_metadata`.
-Those are deliberate: `$ENV{GIT_DIR}` and `$ENV{GIT_WORK_TREE}` are set for
-the process and every git child it spawns, and localising them would defeat
-the point. A check that is red from day one either wedges the branch ruleset
-once it is required or teaches everyone to ignore it.
+current code: run directly on 2026-12-23, it exits 2 on
+`Variables::RequireLocalizedPunctuationVars` in `handle_metadata`. Those hits
+are deliberate. `$ENV{GIT_DIR}` and `$ENV{GIT_WORK_TREE}` are set for the
+process and every git child it spawns, and `$!` is cleared for the caller to
+read, so localising any of them would defeat the point. A check that is red
+from day one either wedges the branch ruleset once it is required or teaches
+everyone to ignore it.
 
 **How the differential gate works.** `t/perlcritic.sh` reduces each
 violation to `<file> <policy>`, sorted and deduplicated, and compares the
@@ -230,7 +275,6 @@ its reason in the file's header; an entry without one is a defect.
 [tests]: TESTS.md
 [conv]: CONVENTIONS.md
 [workflow]: WORKFLOW.md
-[i25]: https://github.com/harleypig/gitperms/issues/25
 [i32]: https://github.com/harleypig/gitperms/issues/32
-[i35]: https://github.com/harleypig/gitperms/issues/35
 [i47]: https://github.com/harleypig/gitperms/issues/47
+[i66]: https://github.com/harleypig/gitperms/issues/66

@@ -60,9 +60,10 @@ not needed after that. It refuses to run, and changes nothing, when:
     already exists.
 
 It warns, but still installs, when `core.hooksPath` names a directory with
-files git tracks. The hooks it puts there can be committed, and they fail in
-any clone that uses that directory without `handle_metadata` in its own
-`.git/hooks`.
+files git tracks. The hooks it puts there can be committed. In a clone whose
+`core.hooksPath` points at that directory, `setup` refuses to run because the
+hooks already exist, and they fail until you copy `handle_metadata` into the
+clone's `.git/hooks` by hand.
 
 When hooks already exist, add gitperms to them by hand. Each gitperms hook
 is a short script that calls `handle_metadata`. Step 1 in
@@ -147,9 +148,9 @@ printed from any directory.
 Saving and restoring both skip a file with uncommitted changes to its
 content: it is work in progress, and not gitperms' to record or overwrite.
 A file whose only change is its mode is not skipped, since repairing that
-is what the tool is for. That includes a file of yours whose mode stops you
-reading it, which git reports as modified whatever it holds: gitperms skips
-it only when its size differs from the committed copy's.
+is what the tool is for. The same goes for a file of yours whose mode stops
+you reading it. Git reports such a file as modified whatever it holds, so
+gitperms skips it only when its size differs from the committed copy's.
 
 When a commit's note cannot be used, `--set` refuses all of it, changes no
 file and exits 1: a note that is not gitperms JSON, one over the size
@@ -280,7 +281,7 @@ from the new HEAD's note, so your next commit does not record the
 checkout's modes. This restore does not happen at an `edit` stop or a
 conflict stop, where the files hold the checkout's modes until the rebase
 finishes. Hooks from before `v0.1.0` do not do this; see
-"Updating an earlier install". Two cases are not covered:
+"Updating an earlier install". The restore does not cover two cases:
 
   - `git rebase --apply` writes no notes for the commits it rebases, so
     there is nothing to restore from. The hooks say nothing about it;
@@ -289,9 +290,10 @@ finishes. Hooks from before `v0.1.0` do not do this; see
     `--set` skips it while its changes are uncommitted. Set its mode back
     by hand before you commit it.
 
-`git cherry-pick` does not carry notes either. The new commit's note records
-the files the pick wrote at the modes a checkout gives them, not at the modes
-in the picked commit's note. Set those modes by hand and amend.
+`git cherry-pick`, like `git rebase --apply`, does not carry notes. The new
+commit's note records the files the pick wrote at the modes a checkout gives
+them, not at the modes in the picked commit's note. Set those modes by hand
+and amend.
 
 Updating an earlier install
 ---------------------------
@@ -300,9 +302,9 @@ Running `setup` again does not update an install, because it refuses once
 the hooks exist. Each time you update your gitperms clone, compare the
 installed hooks and `handle_metadata` with it and copy in what changed. An
 install made before `v0.1.0` may also need its remote settings replaced,
-because early versions of `setup` forced every push and fetch. So may one
-made by `v0.1.1` or earlier when the remote is not called `origin`. The
-commands are in `docs/updating-and-recovery.md`:
+because early versions of `setup` forced every push and fetch. An install
+made by `v0.1.1` or earlier needs the same if its remote is not called
+`origin`. The commands are in `docs/updating-and-recovery.md`:
 
     https://github.com/harleypig/gitperms/blob/master/docs/updating-and-recovery.md
 

@@ -19,7 +19,7 @@ except in [the check for that case](#a-remote-that-is-not-called-origin).
 
 Running `setup` again does not update an install, because it refuses once the
 hooks exist. Bring your gitperms clone to the release you want, then do step 1
-every time and step 2 only if its check says so.
+every time, and the fixes in step 2 only if its checks call for them.
 
 ### Step 1: the hooks and the tool
 

@@ -2,9 +2,10 @@
 
 An amend or a rebase makes new commits, and the `post-commit` hook writes a
 fresh note for each from the files as they are on disk. The exception is
-`git rebase --apply`, which [writes no notes](#your-files-after-a-rebase).
-During a rebase the files have the modes git's checkout gives them (a 0700
-file comes back 0755), so the fresh note alone would lose what was recorded.
+`git rebase --apply`, which does not run that hook; its notes are
+[made when the rebase finishes](#notes-under-git-rebase---apply). During a
+rebase the files have the modes git's checkout gives them (a 0700 file comes
+back 0755), so the fresh note alone would lose what was recorded.
 
 The `post-rewrite` hook fixes that by carrying records over from the old
 commits' notes. Git gives the hook each old commit and its replacement, and
@@ -40,27 +41,55 @@ mode a checkout gives it (0755, say). gitperms cannot always tell that from
 the checkout's own work, and may put the recorded mode back. Set that mode
 after the rebase finishes, and amend.
 
+## Notes under git rebase --apply
+
+`git rebase --apply` does not run `post-commit`, so its new commits have no
+fresh notes. When the rebase finishes, the `post-rewrite` hook makes a note
+for each one from two others:
+
+1. It starts from the note of the commit the new one now follows, and keeps
+   the records whose paths are the same in both commits.
+2. It lays the old commit's records over those, for each path that is the same
+   in the old commit and the new one.
+
+A path that neither note describes gets no record. The usual case is a file
+merged from edits on both sides. It stays at the mode the checkout gave it,
+and your next commit records that mode, so set the one you want first. An old
+commit that had no note gives the new one none.
+
+A permission you change and amend at a conflict stop is kept, as it is at an
+`edit` stop, and with the same exception.
+
 ## Your files after a rebase
 
 When a rebase finishes, the `post-rewrite` hook also restores the files from
 the new HEAD's note, so your next commit does not record the checkout's modes.
 This restore does not happen at an `edit` stop or a conflict stop, where the
 files hold the checkout's modes until the rebase finishes. Hooks from before
-`v0.1.0` do not do this; see [Updating an earlier install][updating]. The
-restore does not cover two cases:
+`v0.1.0` do not do this; see [Updating an earlier install][updating].
 
-- `git rebase --apply` writes no notes for the commits it rebases, so there is
-  nothing to restore from. The hooks say nothing about it; `--set` run by hand
-  says the commit has no note.
-- A file that `--autostash` set aside comes back at git's default mode, and
-  `--set` skips it while its changes are uncommitted. Set its mode back by
-  hand before you commit it.
+The restore does not cover a file that `--autostash` set aside. It comes back
+at git's default mode, and `--set` skips it while its changes are uncommitted.
+Set its mode back by hand before you commit it.
+
+## Known problem: a rebase stops on a clean tree
+
+A rebase can stop with "Your local changes to the following files would be
+overwritten by merge" although `git status` shows nothing to commit. It
+happens when the rebase leaves its first commits as they are and then applies
+a fixup to a file one of them changed: for example,
+`git rebase -i --autosquash HEAD~3` with a fixup for the oldest of the three.
+Refresh git's index and carry on:
+
+```sh
+git update-index --refresh
+git rebase --continue
+```
 
 ## Cherry-pick
 
-`git cherry-pick`, like `git rebase --apply`, does not carry notes. The new
-commit's note records the files the pick wrote at the modes a checkout gives
-them, not at the modes in the picked commit's note. Set those modes by hand
-and amend.
+`git cherry-pick` does not carry notes. The new commit's note records the
+files the pick wrote at the modes a checkout gives them, not at the modes in
+the picked commit's note. Set those modes by hand and amend.
 
 [updating]: updating-and-recovery.md#updating-an-earlier-install

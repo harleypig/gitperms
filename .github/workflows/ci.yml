@@ -75,8 +75,9 @@ jobs:
   tier1:
     name: tier1
     runs-on: ubuntu-latest
-    # Slowest successful run 19 s, of 25 measured 2026-07-30 to 2026-12-06
-    # (median 10 s).
+    # Slowest successful run 77 s, of the 38 on 2026-12-23 (median 55 s). The
+    # suite's own step is nearly all of it, so the time grows as tests are
+    # added.
     timeout-minutes: 5
 
     steps:
@@ -110,8 +111,8 @@ jobs:
     # hash-pinned requirements changes only by an edit here. The newer
     # ubuntu-26.04 label is unknown to actionlint 1.7.12.
     runs-on: ubuntu-24.04
-    # The first run took 16 s (2026-12-22); the rest of the limit is room for
-    # a slow registry.
+    # 41 s on 2026-12-23, in the first run to pull the perltidy and shellcheck
+    # images; the rest of the limit is room for a slow registry.
     timeout-minutes: 5
 
     steps:
@@ -127,9 +128,6 @@ jobs:
           "$RUNNER_TEMP/pre-commit/bin/pip" install --quiet --require-hashes \
             --only-binary :all: --requirement .github/pre-commit/requirements.txt
 
-      # Two hooks pass here without checking anything, because each reads
-      # state only a local commit has: check-merge-conflict looks for a merge
-      # in progress, and check-added-large-files for newly staged files.
       - name: pre-commit run --all-files
         timeout-minutes: 3
         env:

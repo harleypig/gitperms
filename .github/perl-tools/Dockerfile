@@ -1,6 +1,6 @@
-# The one home of the perl-tools image the perlcritic CI job runs. Nothing
-# builds this file: .github/workflows/ci.yml reads the image reference from
-# the FROM line below and passes it to `docker run`.
+# The one home of the perl-tools image that the perlcritic CI job and the
+# perltidy pre-commit hook run. Nothing builds this file: each of them reads
+# the image reference from the FROM line below and passes it to `docker run`.
 #
 # It is a Dockerfile only so that Dependabot's `docker` ecosystem can see the
 # image, because Dependabot does not read an image named in a workflow's

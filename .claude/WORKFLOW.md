@@ -209,14 +209,12 @@ means the same as that line.
 
 ## Deferred work — decided, tracked, not forgotten
 
-Each row is a deliberate deferral: the decision and its precondition are
-recorded here. Where a row names an issue, that issue carries the full
-reasoning and the acceptance criteria.
+Each row is a deliberate deferral, with its decision and precondition
+recorded here. A row that names an issue leaves the full reasoning and the
+acceptance criteria to that issue.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| A `perltidy` hook | Reformatting, in the same change, every test file and every module under `t/lib/` that does not match `.perltidyrc`; otherwise the hook fails on its first run. | [#47][i47] |
-| A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#47][i47] |
 | The fixing hooks (trailing whitespace, end of file) | Adopting another hook that rewrites files, most likely `perltidy` in its fixing form. See below. | No issue; recorded here. |
 
 **Why the fixing hooks wait.** They can only rewrite files, and
@@ -265,6 +263,5 @@ still outranks this gate.
 [conv]: CONVENTIONS.md
 [i11]: https://github.com/harleypig/gitperms/issues/11
 [i33]: https://github.com/harleypig/gitperms/issues/33
-[i47]: https://github.com/harleypig/gitperms/issues/47
 [i58]: https://github.com/harleypig/gitperms/issues/58
 [i72]: https://github.com/harleypig/gitperms/issues/72

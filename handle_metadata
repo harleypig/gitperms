@@ -1342,8 +1342,8 @@ sub tree_entries {
 # missing or broken is not ours to replace with a fragment of the old one.
 #
 # `git rebase --apply` is the exception. It commits without running
-# post-commit, so there a missing note is the rebase's own doing, and one made
-# from the new parent's note stands in for it.
+# post-commit, so a note missing there is the rebase's own doing, and one made
+# from the note of the new commit's parent stands in for it.
 
 sub rewrite_notes {
 
@@ -1362,8 +1362,9 @@ sub rewrite_notes {
 
   if ( $applying ) {
 
-    # What an amend at a stop amended had just been checked out, as an original
-    # git fast-forwarded to has.
+    # The commit that an amend at a stop replaced had just been checked out,
+    # like an original commit git fast-forwarded to, so it counts as an
+    # original too.
     $originals{ $_->[1] } = 1 for @valid;
 
     @valid = map { with_amends( $_, \@amends ) } @valid;
@@ -1436,9 +1437,10 @@ sub rewrite_notes {
 
 } ## end sub rewrite_notes
 
-# The pair git reported, then one from the same old commit to each amend made
-# on top of it at a stop. The default backend reports the amended commit
-# itself; `git rebase --apply` reports only the commit that was amended.
+# Returns the pair git reported, then a pair from the same old commit to each
+# amend of its new commit made at a stop, an amend of an amend included. The
+# default backend reports the commit the amend made; `git rebase --apply`
+# reports only the commit it replaced.
 
 sub with_amends {
 
@@ -1541,8 +1543,8 @@ sub rebase_state_dir {
 
 }
 
-# The same for `git rebase --apply` alone. `git am` uses the directory too,
-# without the file named rebasing.
+# The same for `git rebase --apply` alone. `git am` uses rebase-apply too, but
+# without the file named `rebasing` in it.
 
 sub apply_state_dir {
 

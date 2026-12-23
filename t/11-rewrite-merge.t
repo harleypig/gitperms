@@ -318,7 +318,8 @@ SKIP: {
 
     ok ! defined $note_of->( $repo, $new ), 'the new commit still has no note';
 
-    # What `git am` leaves in its state directory, which an amend can meet.
+    # The file `git am` keeps in its state directory while it runs; an amend
+    # can happen during that time.
     write_file( $repo, '.git/rebase-apply/applying', q{} );
 
     for my $command ( qw( amend rebase ) ) {

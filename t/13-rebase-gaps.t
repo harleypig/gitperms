@@ -321,7 +321,7 @@ sub file_mode {
 
 }
 
-subtest 'rebase --apply: a mode no checkout gives is kept, and the target brings its own' => sub {
+subtest "rebase --apply: a mode no checkout gives is kept, and so are the target branch's modes" => sub {
 
   my $repo = installed_repo();
 

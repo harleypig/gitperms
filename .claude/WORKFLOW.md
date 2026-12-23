@@ -30,7 +30,7 @@ What *is* specific to gitperms is which file belongs to which seat:
 | `handle_metadata` — the Perl tool | backend-developer |
 | `setup` and the git hooks (`post-commit`, `post-checkout`, `post-merge`) | backend-developer |
 | tests | backend-developer |
-| `README` and user-facing documentation | writer |
+| `README.md` and user-facing documentation | writer |
 | `.claude/`, `.github/rulesets/`, hook specs | config-engineer |
 
 The orchestrator keeps planning, review, CI/config wiring, and integration.

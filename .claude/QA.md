@@ -45,11 +45,11 @@ pre-commit run --all-files
 
 ### 1. Format — Planned (Perl), Missing (shell)
 
-- **Perl: Planned, [#10][i10].** `.perltidyrc` is the profile and nothing
-  runs it. Ten of the eleven test files checked on [#10][i10] did not match
-  it, so a perltidy hook has to land in the same change as a reformat or it
-  fails on its first run. It is a follow-up on that issue, for the
-  pre-commit configuration.
+- **Perl: Planned, [#47][i47].** `.perltidyrc` is the profile and nothing
+  runs it. Run by hand on 2026-12-22, perltidy v20250912 reports changes to
+  `t/00-compile.t` through `t/09-setup-hooks.t` and to both modules under
+  `t/lib/`. A perltidy hook therefore has to land in the same change as a
+  reformat, or it fails on its first run.
 - **Shell: Missing.** `setup`, the hooks, `run-tests` and the scripts under
   `t/` are POSIX shell, and no formatter has been chosen or declined for
   them.
@@ -62,8 +62,8 @@ pre-commit run --all-files
 - **GitHub Actions workflows: Active.** The `workflow-lint` workflow runs
   actionlint and zizmor when a file under `.github/workflows/` or the
   Dependabot configuration changes ([#35][i35]). It backs no required check.
-- **Shell: Planned, [#10][i10].** A shellcheck hook is a follow-up on that
-  issue. Run by hand on 2026-12-06, shellcheck v0.11.0 finds `setup`, the
+- **Shell: Planned, [#47][i47].** That issue tracks adding a shellcheck
+  hook. Run by hand on 2026-12-22, shellcheck v0.11.0 finds `setup`, the
   git hooks and `t/perlcritic.sh` clean, and reports info-level notes on
   `run-tests` and the tier 2 and tier 3 runners. Those are settled in the
   change that adds the hook; *Deferred work* in
@@ -169,11 +169,11 @@ tool, and tier 1 tests it as such.
 - **Uninstall: Missing.** No uninstall path exists, and none has been
   decided on.
 
-### 13. Documentation — Planned (user-facing), Missing (Markdown lint)
+### 13. Documentation — Missing
 
-- **User-facing: Planned, [#33][i33].** The documentation phase covers the
-  `README` and a CI page; the `README` notice still describes `master` as
-  in flux.
+- **User-facing: Missing.** The `README` is the user documentation, and
+  describes the `v0.1.0` release. Nothing checks it against the code, and no
+  check has been chosen or declined.
 - **Markdown lint: Missing**, as under Lint.
 
 ### 14. Code review — Active, informal
@@ -230,8 +230,7 @@ its reason in the file's header; an entry without one is a defect.
 [tests]: TESTS.md
 [conv]: CONVENTIONS.md
 [workflow]: WORKFLOW.md
-[i10]: https://github.com/harleypig/gitperms/issues/10
 [i25]: https://github.com/harleypig/gitperms/issues/25
 [i32]: https://github.com/harleypig/gitperms/issues/32
-[i33]: https://github.com/harleypig/gitperms/issues/33
 [i35]: https://github.com/harleypig/gitperms/issues/35
+[i47]: https://github.com/harleypig/gitperms/issues/47

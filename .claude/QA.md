@@ -169,11 +169,11 @@ tool, and tier 1 tests it as such.
 - **Uninstall: Missing.** No uninstall path exists, and none has been
   decided on.
 
-### 13. Documentation — Planned (user-facing), Missing (Markdown lint)
+### 13. Documentation — Active (user-facing), Missing (Markdown lint)
 
-- **User-facing: Planned, [#33][i33].** The documentation phase covers the
-  `README` and a CI page; the `README` notice still describes `master` as
-  in flux.
+- **User-facing: Active, by hand.** The `README` is the user documentation.
+  It was rewritten for the modernized tool ([#33][i33]) and describes the
+  `v0.1.0` release. No check compares it with the code.
 - **Markdown lint: Missing**, as under Lint.
 
 ### 14. Code review — Active, informal

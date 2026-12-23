@@ -32,8 +32,8 @@ not needed after that. It refuses to run, and changes nothing, when:
 - the path is not the top of a working tree (a subdirectory, say);
 - `core.hooksPath` points outside the working tree, where other repositories
   may share it (unset it, or point it inside, for this repository);
-- a `post-commit`, `post-checkout`, `post-merge` or `post-rewrite` hook
-  already exists.
+- a `post-commit`, `post-checkout`, `post-merge`, `post-rewrite` or
+  `post-index-change` hook already exists.
 
 It warns, but still installs, when `core.hooksPath` names a directory with
 files git tracks. The hooks it puts there can then be committed. If they are,
@@ -45,10 +45,11 @@ by hand.
 ## Adding gitperms to hooks you already have
 
 When hooks already exist, add gitperms to them by hand. Each gitperms hook is
-a short script that calls `handle_metadata`. [Step 1 of the update
-procedure][step1] shows where each file goes, but its `cp` and `ln` replace
-existing hooks, so copy each gitperms hook's lines into your own hook of the
-same name instead.
+a short script, and all but `post-index-change` call `handle_metadata`.
+[Step 1 of the update procedure][step1] shows where each file goes, but its
+`cp` and `ln` replace existing hooks, so copy each gitperms hook's lines to
+the end of your own hook of the same name instead. Some of them exit the
+script, so anything after them might not run.
 
 Copy `handle_metadata` itself into the main repository's `.git/hooks`, and
 keep it executable. It goes there even when `core.hooksPath` is set, because
@@ -70,6 +71,7 @@ repository's `.git/hooks`, shared by all its linked worktrees, or
 | `post-checkout` | restores the files from the note (`--set`) |
 | `post-merge` | a link to `post-checkout` |
 | `post-rewrite` | carries notes through an amend or a rebase (`--rewrite`) |
+| `post-index-change` | refreshes git's index during a rebase, so the restored files are not [taken for edited ones][stops] |
 
 The tool itself, `handle_metadata`, always goes in the main repository's
 `.git/hooks`, where the hooks look for it. The hooks run in the main checkout
@@ -112,4 +114,5 @@ notes namespace.
 [legacy]: https://github.com/harleypig/gitperms/tree/legacy
 [readme]: ../README.md
 [refused]: updating-and-recovery.md#when-push-or-fetch-refuses-the-notes
+[stops]: rewriting-history.md#when-git-takes-a-restored-file-for-an-edited-one
 [step1]: updating-and-recovery.md#step-1-the-hooks-and-the-tool

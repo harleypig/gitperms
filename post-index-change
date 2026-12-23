@@ -1,0 +1,24 @@
+#!/bin/sh
+
+# A rebase loads the index, runs post-checkout, and then writes the same index
+# entries back. In between, post-checkout's --set has changed files' times and
+# modes, so the index no longer matches files nobody edited, and git stops
+# with "Your local changes to the following files would be overwritten by
+# merge". Only a refresh made after git writes the index back lasts, so it
+# cannot be done in post-checkout.
+#
+# Setting core.hooksPath to /dev/null keeps the refresh's own write from
+# running this hook again. Without it the hook would run itself forever if a
+# file is dated in the future, because git then rewrites the index on every
+# refresh.
+#
+# If the refresh fails, because the index is locked for example, the index
+# stays as git wrote it. That is no reason to print an error in the middle of
+# the user's command, so the failure is ignored.
+if [ -d "$(git rev-parse --git-path rebase-merge)" ]; then
+
+  git -c core.hooksPath=/dev/null update-index -q --refresh >/dev/null 2>&1
+
+fi
+
+exit 0

@@ -133,9 +133,26 @@ subtest 'setup installs the hooks and the script' => sub {
 
   my $hooks = File::Spec->catdir( $repo->{ root }, '.git', 'hooks' );
 
-  for my $name ( qw( post-commit post-checkout post-merge handle_metadata ) ) {
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite post-index-change handle_metadata ) ) {
     ok -x File::Spec->catfile( $hooks, $name ), "$name is installed and executable";
   }
+
+};
+
+subtest 'setup refuses a repository that has a post-index-change hook' => sub {
+
+  my $repo = new_repo();
+  my $hook = write_file( $repo, '.git/hooks/post-index-change', "theirs\n" );
+
+  my ( $out, undef, $exit ) = run_setup( $repo, $repo->{ base }, $repo->{ root } );
+
+  isnt $exit, 0, 'setup refuses';
+
+  like $out, qr/hooks already exist/, 'and says why';
+
+  is -s $hook, length "theirs\n", 'the hook is as it was';
+
+  ok ! -e File::Spec->catfile( $repo->{ root }, '.git', 'hooks', 'post-commit' ), 'and nothing was installed';
 
 };
 
@@ -225,7 +242,7 @@ subtest 'setup run on a linked worktree installs into the shared hooks' => sub {
 
   my $hooks = File::Spec->catdir( $repo->{ root }, '.git', 'hooks' );
 
-  for my $name ( qw( post-commit post-checkout post-merge post-rewrite handle_metadata ) ) {
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite post-index-change handle_metadata ) ) {
     ok -x File::Spec->catfile( $hooks, $name ), "$name is in the main repository's hooks";
   }
 
@@ -249,7 +266,7 @@ subtest 'setup installs the hooks into core.hooksPath when it is set' => sub {
   is $exit, 0, 'setup succeeds'
     or diag "$out$err";
 
-  for my $name ( qw( post-commit post-checkout post-merge post-rewrite ) ) {
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite post-index-change ) ) {
     ok -x File::Spec->catfile( $custom, $name ), "$name is in core.hooksPath";
   }
 
@@ -380,7 +397,7 @@ subtest 'setup warns when core.hooksPath is a tracked directory' => sub {
 
   like $err, qr/setup refuses to run.*handle_metadata is copied/s, 'as the warning says, with the way out';
 
-  for my $name ( qw( post-commit post-checkout post-merge post-rewrite ) ) {
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite post-index-change ) ) {
     ok -x File::Spec->catfile( $repo->{ root }, '-hooks', $name ), "$name is installed";
   }
 

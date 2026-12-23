@@ -11,7 +11,9 @@ installed:
 The [`README`][readme] covers installing for the first time and what gitperms
 does day to day. Run every command on this page from the top level of the
 main checkout of the repository you track, not from a linked worktree. Where
-a command says `/path/to/gitperms`, use the path of your gitperms clone.
+a command says `/path/to/gitperms`, use the path of your gitperms clone. Where
+one names the remote `origin`, use your remote's name if it has another,
+except in [the check for that case](#a-remote-that-is-not-called-origin).
 
 ## Updating an earlier install
 
@@ -32,7 +34,7 @@ done
 cmp /path/to/gitperms/handle_metadata .git/hooks/handle_metadata
 ```
 
-If it prints anything, update. Three differences matter most:
+If it prints anything, update. Four differences matter most:
 
 - **Hooks from `v0.1.0` or earlier** make `git checkout` exit with a failure
   when a commit's note cannot be used, although the branch has switched. Newer
@@ -44,6 +46,9 @@ If it prints anything, update. Three differences matter most:
   from any note without being asked. If your repository relies on those fields
   being restored, turn on `gitperms.restorePrivileged` in each clone; see
   "Trusting the notes" in the [`README`][readme].
+- **A `handle_metadata` from `v0.1.1` or earlier** leaves a file alone when
+  its mode stops you reading it, and loses a mode you set at a rebase's `edit`
+  stop if a later fixup rewrites the file. Newer versions handle both.
 
 Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
 tool. The hooks go in the directory git runs hooks from, which is `.git/hooks`
@@ -69,10 +74,40 @@ merged by hand.
 
 ### Step 2: the remote settings
 
+There are two checks: one for a remote with another name, one for old forced
+settings.
+
+#### A remote that is not called `origin`
+
+The `setup` in `v0.1.1` and earlier wrote its settings for `origin` even when
+the repository had no such remote, so notes were never pushed to or fetched
+from the real one. Look at what is set for `origin`:
+
+```sh
+git config --local --get-regexp '^remote\.origin\.'
+```
+
+If it prints nothing, or prints a `remote.origin.url` line, go on to the next
+check. If it prints lines but no `remote.origin.url`, `origin` is not a real
+remote. Remove those lines and add the settings under your remote's name, here
+`upstream`:
+
+```sh
+git config --remove-section remote.origin
+git config --add remote.upstream.push  HEAD
+git config --add remote.upstream.push  refs/notes/gitperms:refs/notes/gitperms
+git config --add remote.upstream.fetch refs/notes/gitperms:refs/notes/gitperms
+```
+
+Run the check again; it should print nothing. That finishes step 2, because
+any old forced settings went with the section.
+
+#### Old forced settings
+
 Early versions of `setup`, all from before `v0.1.0`, forced every push and
 fetch: a plain `git push` force-pushed every local branch and tag, and a plain
 `git fetch` could overwrite notes you had not pushed. The install needs this
-step if either of these prints a line starting with `+refs/tags/` or
+fix if either of these prints a line starting with `+refs/tags/` or
 `+refs/notes/` (or, for push, `+refs/heads/`):
 
 ```sh

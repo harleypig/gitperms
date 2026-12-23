@@ -59,12 +59,17 @@ not needed after that. It refuses to run, and changes nothing, when:
   - a `post-commit`, `post-checkout`, `post-merge` or `post-rewrite` hook
     already exists.
 
+It warns, but still installs, when `core.hooksPath` names a directory with
+files git tracks. The hooks it puts there can be committed, and they fail in
+any clone that uses that directory without `handle_metadata` in its own
+`.git/hooks`.
+
 When hooks already exist, add gitperms to them by hand. Each gitperms hook
 is a short script that calls `handle_metadata`. Step 1 in
 `docs/updating-and-recovery.md` shows where each file goes, but its `cp` and
 `ln` replace existing hooks, so copy each gitperms hook's lines into your
 own hook of the same name instead. Then add the three config lines shown in
-the next section.
+the next section, with your remote's name in place of `origin`.
 
 What setup changes
 ------------------
@@ -82,17 +87,21 @@ The tool itself, `handle_metadata`, always goes in the main repository's
 `.git/hooks`, where the hooks look for it. The hooks run in the main
 checkout and in every linked worktree.
 
-In the repository's config it adds three lines for the remote `origin`:
+In the repository's config it adds three lines for the remote `origin`, or
+for the only remote if that has another name. For `origin` they are:
 
     git config --add remote.origin.push  HEAD
     git config --add remote.origin.push  refs/notes/gitperms:refs/notes/gitperms
     git config --add remote.origin.fetch refs/notes/gitperms:refs/notes/gitperms
 
-So a plain `git push` sends the branch you are on together with the notes,
-and a plain `git fetch` brings in other people's notes. Nothing is forced:
-no line starts with `+`, so neither command can overwrite a branch, a tag or
-a note that someone else wrote. These settings have costs you should know
-about:
+With no remote, or with several and none called `origin`, it adds nothing and
+prints the three commands for you to run with your remote's name.
+
+With those lines, a plain `git push` sends the branch you are on together
+with the notes, and a plain `git fetch` brings in other people's notes.
+Nothing is forced: no line starts with `+`, so neither command can overwrite
+a branch, a tag or a note that someone else wrote. These settings have costs
+you should know about:
 
   - A plain `git push` publishes the branch you are on even when it has no
     upstream yet. Git's default would refuse.
@@ -126,19 +135,21 @@ In a linked worktree, where `.git` is a file, name the tool through git:
     "$(git rev-parse --git-common-dir)/hooks/handle_metadata" --set
 
 `--force` replaces a note that is already there; without it, `--save` on a
-commit that has a note fails and changes nothing. `--help` lists the other
+commit that has a note changes nothing and exits 1. `--help` lists the other
 options.
 
 The hooks run the tool with `--quiet`, so a checkout prints nothing from
-gitperms unless the commit has no note or something fails. Run `--set` by
-hand to see each change it makes and each record it skips or does not
-fully apply. A message that tells you to run the tool names it by its full
-path, so you can run the command as printed from any directory.
+gitperms unless something fails. Run `--set` by hand to see each change it
+makes and each record it skips or does not fully apply. A message that tells
+you to run the tool names it by its full path, so you can run the command as
+printed from any directory.
 
 Saving and restoring both skip a file with uncommitted changes to its
 content: it is work in progress, and not gitperms' to record or overwrite.
 A file whose only change is its mode is not skipped, since repairing that
-is what the tool is for.
+is what the tool is for. That includes a file of yours whose mode stops you
+reading it, which git reports as modified whatever it holds: gitperms skips
+it only when its size differs from the committed copy's.
 
 When a commit's note cannot be used, `--set` refuses all of it, changes no
 file and exits 1: a note that is not gitperms JSON, one over the size
@@ -147,10 +158,10 @@ limit, or one that fails the checks in "Trusting the notes". The
 because by then the checkout or merge has already happened. `git checkout`,
 `git merge` and `git pull` therefore still report success, so read their
 output to see whether the metadata was restored. A commit with no note at
-all also gets a message, but neither the hooks nor `--set` treats a missing
-note as a failure. Hooks installed by `v0.1.0` or earlier still make
-`git checkout` fail when the note cannot be used; to replace them, see
-"Updating an earlier install".
+all is not a failure: the hooks say nothing about it, and `--set` prints a
+message, unless you pass `--quiet`, and exits 0. Hooks installed by `v0.1.0`
+or earlier still make `git checkout` fail when the note cannot be used; to
+replace them, see "Updating an earlier install".
 
 Trusting the notes
 ------------------
@@ -213,7 +224,8 @@ it; for example, for the remote's `master` branch:
     git fetch
     git notes --ref=gitperms show origin/master
 
-To stop fetching notes from `origin`, remove its notes line:
+To stop fetching notes, remove the remote's notes line, using your remote's
+name if it is not `origin`:
 
     git config --unset remote.origin.fetch '^refs/notes/gitperms:'
 
@@ -255,25 +267,31 @@ keeps its fresh record. Which record wins depends on the rewrite:
     changed that path's record itself (0700 to 0750, say, which git cannot
     see), its own record wins.
   - A permission you change at an `edit` stop and amend is kept, on that
-    commit and on the commits replayed after it.
+    commit and on the commits replayed after it, even when a later fixup in
+    the same rebase rewrites the file.
 
-One case is not covered: a mode you change at an `edit` stop does not
-survive if a later fixup in the same rebase rewrites that file's content.
-The file gets the fixup's original record instead.
+One change at an `edit` stop may not be kept: setting a file to exactly the
+mode a checkout gives it (0755, say). gitperms cannot always tell that from
+the checkout's own work, and may put the recorded mode back. Set that mode
+after the rebase finishes, and amend.
 
 When a rebase finishes, the `post-rewrite` hook also restores the files
 from the new HEAD's note, so your next commit does not record the
 checkout's modes. This restore does not happen at an `edit` stop or a
 conflict stop, where the files hold the checkout's modes until the rebase
-finishes. Hooks installed by an earlier `setup` do not do this; see
+finishes. Hooks from before `v0.1.0` do not do this; see
 "Updating an earlier install". Two cases are not covered:
 
   - `git rebase --apply` writes no notes for the commits it rebases, so
-    there is nothing to restore from, and gitperms says the commit has no
-    note.
+    there is nothing to restore from. The hooks say nothing about it;
+    `--set` run by hand says the commit has no note.
   - A file that `--autostash` set aside comes back at git's default mode, and
     `--set` skips it while its changes are uncommitted. Set its mode back
     by hand before you commit it.
+
+`git cherry-pick` does not carry notes either. The new commit's note records
+the files the pick wrote at the modes a checkout gives them, not at the modes
+in the picked commit's note. Set those modes by hand and amend.
 
 Updating an earlier install
 ---------------------------
@@ -282,8 +300,9 @@ Running `setup` again does not update an install, because it refuses once
 the hooks exist. Each time you update your gitperms clone, compare the
 installed hooks and `handle_metadata` with it and copy in what changed. An
 install made before `v0.1.0` may also need its remote settings replaced,
-because early versions of `setup` forced every push and fetch. The commands
-for both are in `docs/updating-and-recovery.md`:
+because early versions of `setup` forced every push and fetch. So may one
+made by `v0.1.1` or earlier when the remote is not called `origin`. The
+commands are in `docs/updating-and-recovery.md`:
 
     https://github.com/harleypig/gitperms/blob/master/docs/updating-and-recovery.md
 

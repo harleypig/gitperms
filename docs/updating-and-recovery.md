@@ -8,12 +8,13 @@ installed:
 - [When push or fetch refuses the notes][refused], when your notes and the
   remote's have diverged.
 
-The [`README`][readme] covers installing for the first time and what gitperms
-does day to day. Run every command on this page from the top level of the
-main checkout of the repository you track, not from a linked worktree. Where
-a command says `/path/to/gitperms`, use the path of your gitperms clone. Where
-one names the remote `origin`, use your remote's name if it has another,
-except in [the check for that case](#a-remote-that-is-not-called-origin).
+[Installing gitperms][installing] covers the first install, and
+[Using gitperms][using] covers day-to-day use. Run every command on this page
+from the top level of the main checkout of the repository you track, not from
+a linked worktree. Where a command says `/path/to/gitperms`, use the path of
+your gitperms clone. Where one names the remote `origin`, use your remote's
+name if it has another, except in
+[the check for that case](#a-remote-that-is-not-called-origin).
 
 ## Updating an earlier install
 
@@ -45,7 +46,7 @@ If it prints anything, update. Four differences matter most:
 - **A `handle_metadata` from before `v0.1.0`** can apply the privileged fields
   from any note without being asked. If your repository relies on those fields
   being restored, turn on `gitperms.restorePrivileged` in each clone; see
-  "Trusting the notes" in the [`README`][readme].
+  [The privileged fields][privileged].
 - **A `handle_metadata` from `v0.1.1` or earlier** leaves a file alone when
   its mode stops you reading it, and loses a mode you set at a rebase's `edit`
   stop if a later fixup rewrites the file. Newer versions handle both.
@@ -197,5 +198,7 @@ git update-ref -d refs/notes/gitperms-origin
 git push
 ```
 
-[readme]: ../README
+[installing]: installing.md
+[privileged]: trusting-notes.md#the-privileged-fields
 [refused]: #when-push-or-fetch-refuses-the-notes
+[using]: using.md

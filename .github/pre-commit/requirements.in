@@ -1,0 +1,6 @@
+# The pre-commit release CI's pre-commit job installs. requirements.txt is
+# compiled from this file with hashes, and Dependabot updates the pair. By
+# hand, from this directory, under the Python its header names:
+#
+#     pip-compile --generate-hashes --strip-extras requirements.in
+pre-commit==4.7.0

@@ -10,6 +10,8 @@ name: CI
 #
 #     perlcritic
 #     tier1
+#
+# The pre-commit job is not among them: the ruleset does not require it.
 
 on:
   push:
@@ -101,3 +103,36 @@ jobs:
 
       - name: Tier 1 (host, unprivileged)
         run: ./run-tests 1
+
+  pre-commit:
+    name: pre-commit
+    # Named rather than `ubuntu-latest`, so the Python that installs the
+    # hash-pinned requirements changes only by an edit here. The newer
+    # ubuntu-26.04 label is unknown to actionlint 1.7.12.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pre-commit
+        timeout-minutes: 2
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pre-commit"
+          "$RUNNER_TEMP/pre-commit/bin/pip" install --quiet --require-hashes \
+            --only-binary :all: --requirement .github/pre-commit/requirements.txt
+
+      # Two hooks pass here without checking anything, because each reads
+      # state only a local commit has: check-merge-conflict looks for a merge
+      # in progress, and check-added-large-files for newly staged files.
+      - name: pre-commit run --all-files
+        timeout-minutes: 3
+        env:
+          # It refuses to run on master, which is where the push run is. The
+          # branch ruleset is what protects master on the server.
+          SKIP: no-commit-to-branch
+        run: |
+          "$RUNNER_TEMP/pre-commit/bin/pre-commit" run --all-files --show-diff-on-failure

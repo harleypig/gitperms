@@ -60,10 +60,11 @@ not needed after that. It refuses to run, and changes nothing, when:
     already exists.
 
 When hooks already exist, add gitperms to them by hand. Each gitperms hook
-is a short script that calls `handle_metadata`. Step 1 of "Updating an
-earlier install" shows where each file goes, but its `cp` replaces existing
-hooks, so copy each gitperms hook's lines into your own hook of the same
-name instead. Then add the three config lines shown in the next section.
+is a short script that calls `handle_metadata`. Step 1 in
+`docs/updating-and-recovery.md` shows where each file goes, but its `cp` and
+`ln` replace existing hooks, so copy each gitperms hook's lines into your
+own hook of the same name instead. Then add the three config lines shown in
+the next section.
 
 What setup changes
 ------------------
@@ -278,104 +279,25 @@ Updating an earlier install
 ---------------------------
 
 Running `setup` again does not update an install, because it refuses once
-the hooks exist. Updating takes step 1 every time and step 2 only for the
-oldest installs. Run every command here from the top level of the main
-checkout.
+the hooks exist. Each time you update your gitperms clone, compare the
+installed hooks and `handle_metadata` with it and copy in what changed. An
+install made before `v0.1.0` may also need its remote settings replaced,
+because early versions of `setup` forced every push and fetch. The commands
+for both are in `docs/updating-and-recovery.md`:
 
-Step 1: the hooks and the tool. Do this every time you update your
-gitperms clone, because an older `handle_metadata` applies the privileged
-fields from any note without being asked. If your repository relies on
-those fields being restored, turn on `gitperms.restorePrivileged` in each
-clone (see "Trusting the notes"). The check below catches the oldest
-installs, whose `post-rewrite` hook is missing or does not restore the
-files after a rebase, and prints `out of date` for them:
-
-    hooks=$(git rev-parse --git-path hooks)
-    grep -qs -e --set "$hooks"/post-rewrite || echo out of date
-
-Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
-tool. The hooks go in the directory git runs hooks from, which is
-`.git/hooks` unless `core.hooksPath` is set; `handle_metadata` always goes
-in `.git/hooks`. If you added gitperms to hooks of your own, do not run the
-first `cp`, which replaces them; copy the changed gitperms lines into your
-hooks instead.
-
-    hooks=$(git rev-parse --git-path hooks)
-    cp /path/to/gitperms/post-commit /path/to/gitperms/post-checkout \
-       /path/to/gitperms/post-rewrite "$hooks"/
-    ln -sf post-checkout "$hooks"/post-merge
-    cp /path/to/gitperms/handle_metadata .git/hooks/
-    chmod 0755 "$hooks"/post-commit "$hooks"/post-checkout \
-       "$hooks"/post-rewrite .git/hooks/handle_metadata
-
-Run the check again; it should print nothing.
-
-Step 2: the remote settings. An earlier `setup` forced every push and
-fetch: a plain `git push` force-pushed every local branch and tag, and a
-plain `git fetch` could overwrite notes you had not pushed. The install
-needs this step if either of these prints a line starting with
-`+refs/tags/` or `+refs/notes/` (or, for push, `+refs/heads/`):
-
-    git config --get-all remote.origin.push
-    git config --get-all remote.origin.fetch
-
-Replace the old settings. The first command removes every push line for
-origin, so add back any of your own that you want to keep. The second
-removes only the old tag and notes fetch lines and keeps git's own:
-
-    git config --unset-all remote.origin.push
-    git config --unset-all remote.origin.fetch '^\+refs/(tags|notes)/'
-    git config --add remote.origin.push  HEAD
-    git config --add remote.origin.push  refs/notes/gitperms:refs/notes/gitperms
-    git config --add remote.origin.fetch refs/notes/gitperms:refs/notes/gitperms
-
-Run the two `--get-all` commands again: push should show `HEAD` and the
-notes line, and fetch should show git's `+refs/heads/*` line and the notes
-line, with no other `+`.
+    https://github.com/harleypig/gitperms/blob/master/docs/updating-and-recovery.md
 
 When push or fetch refuses the notes
 ------------------------------------
 
 If someone pushed notes you have not fetched while you made notes of your
-own, the two have diverged. Push says "rejected ... refs/notes/gitperms
-(fetch first)", fetch says "rejected ... (non-fast-forward)", and both
-exit 1. Nothing is overwritten; you merge them.
-
-Fetch the remote notes into a ref of their own (the empty `--refmap=` stops
-git also trying the refused update), then merge:
-
-    git fetch --refmap= origin refs/notes/gitperms:refs/notes/gitperms-origin
-    git notes --ref=gitperms merge refs/notes/gitperms-origin
-
-If the two sides noted different commits, the merge finishes on its own.
-If both noted the same commit, it stops with a conflict for each such
-commit. Either settle every conflict the same way, or resolve each one by
-hand.
-
-To settle them all the same way, abort the stopped merge and run it again
-with a strategy. `ours` keeps your note and `theirs` takes the remote's,
-for every commit both sides noted; the other notes merge as before:
-
-    git notes --ref=gitperms merge --abort
-    git notes --ref=gitperms merge -s ours   refs/notes/gitperms-origin
-    git notes --ref=gitperms merge -s theirs refs/notes/gitperms-origin
-
-Run one of the last two, not both.
-
-To resolve by hand, edit each file git names under
-`.git/NOTES_MERGE_WORKTREE` into one valid JSON note, then run:
-
-    git notes --ref=gitperms merge --commit
-
-Either way, then clean up and push:
-
-    git update-ref -d refs/notes/gitperms-origin
-    git push
-
-Do not use the `union` or `cat_sort_uniq` strategies, and do not set
-`notes.mergeStrategy` to either. They join the two notes line by line,
-which is fine for text and wrong for a JSON note: the result is not valid
-JSON, and every checkout of that commit then fails to restore anything.
+own, the two have diverged, and push and fetch both reject
+`refs/notes/gitperms` and exit 1. Nothing is overwritten. To recover, fetch
+the remote's notes into a ref of their own, merge them with `git notes
+merge`, and push. Do not merge with the `union` or `cat_sort_uniq`
+strategies, which leave a note that is not valid JSON. The commands, and
+how to settle conflicts, are in the second half of
+`docs/updating-and-recovery.md` (linked above).
 
 Access times are best-effort
 ----------------------------

@@ -28,9 +28,9 @@ What *is* specific to gitperms is which file belongs to which seat:
 | Path | Owning role |
 |------|-------------|
 | `handle_metadata` — the Perl tool | backend-developer |
-| `setup` and the git hooks (`post-commit`, `post-checkout`, `post-merge`) | backend-developer |
+| `setup` and the git hooks (`post-commit`, `post-checkout`, `post-index-change`, `post-merge`, `post-rewrite`) | backend-developer |
 | tests | backend-developer |
-| `README.md` and user-facing documentation | writer |
+| `README.md` and the pages under `docs/` | writer |
 | `.claude/`, `.github/rulesets/`, hook specs | config-engineer |
 
 The orchestrator keeps planning, review, CI/config wiring, and integration.
@@ -54,25 +54,41 @@ earliest point that can see it.
 2. **Commit-time** — the `no-commit-to-branch` hook in
    [`.pre-commit-config.yaml`][precommit], which refuses a commit made
    directly on `master`. It is inert in a clone until `pre-commit install`
-   has run there.
+   has run there, and the `pre-commit` CI job skips it.
 3. **Edit-time** — the agent's own branch guard, which refuses an edit made
    on a protected branch. It reads the protected set from that same
    `no-commit-to-branch` hook, so it needs nothing configured here beyond
    layer 2.
 
-**The record and the live ruleset match**, so both checks below are
-required at GitHub and a red run stops a merge. Reading the ruleset back
-from the API also shows fields GitHub fills in with their defaults, such as
-`do_not_enforce_on_create: false`; the record leaves those out, and that is
-not drift.
+**The `ruleset-drift` workflow compares every record with its live ruleset**,
+this one and the tag one below. It runs weekly, because a live ruleset can be
+changed without a commit, and whenever a record changes. It is not a
+required check. Three things follow:
+
+- **Apply an edited record before merging it.** A pull request that edits a
+  record is red until that record is live. So agree the change on the pull
+  request, apply it as below, re-run the check, and merge once it is green.
+- **CI does not compare `bypass_actors`.** GitHub returns that field only to a
+  caller with write access to the ruleset, which the job's token does not
+  have, so the job's log says the field was not compared. A bypass added to a
+  live ruleset shows only when an administrator runs the script:
+
+  ```bash
+  .github/rulesets/check-live.sh harleypig/gitperms
+  ```
+
+- **A default GitHub fills in is not drift.** Reading a ruleset back shows
+  fields such as `do_not_enforce_on_create: false` that the record leaves
+  out. The script treats the two as equal.
 
 What the JSON cannot say — the repo-specific reasoning:
 
-**The required checks are exactly `perlcritic` and `tier1`.** Those are the
-two job names in `.github/workflows/ci.yml`, and both have run green on
-`master`; a job name is what GitHub Actions reports as the check context.
-Tier 2 (the Perl version matrix) and tier 3 (the privileged container) have
-runners but no tests yet and therefore no job, so they contribute **no**
+**The required checks are exactly `perlcritic` and `tier1`.** Each is a job
+name in `.github/workflows/ci.yml`, which is what GitHub Actions reports as
+the check context, and both have run green on `master`. The `pre-commit` job
+in the same file is not required, so GitHub does not stop a merge when it is
+red. Tier 2 (the Perl version matrix) and tier 3 (the privileged container)
+have runners but no tests yet and therefore no job, so they contribute **no**
 context — do not require one for them until they do.
 
 A required check that never reports blocks every merge, and with
@@ -106,16 +122,19 @@ gh api repos/harleypig/gitperms/rulesets/20078758 \
 
 Release tags are protected server-side by the **Protect Release Tags**
 ruleset, beside the branch one. The applied JSON at
-[`.github/rulesets/protect-tags.json`][tag-ruleset] is the record of *what*
-is enforced, and the same read-back caveat applies: fields GitHub echoes
-with their defaults are not drift.
+[`.github/rulesets/protect-tags.json`][tag-ruleset] is the record of *what* is
+enforced. The `ruleset-drift` check covers it too. As with the branch ruleset,
+CI does not compare `bypass_actors`, and an edited record is applied before it
+is merged (*Branch protection*, above).
 
-**Why it exists.** A tag here is a distribution artifact. Pre-commit
-consumers pin `rev:` to a tag and pre-commit clones this repository at that
-tag to run `handle_metadata`, so a tag deleted or moved changes the code
-other people's hooks run without their pin changing. The ruleset turns *a
-pushed tag is never moved* (`CONVENTIONS.md` *Versioning & tagging*) from a
-convention into a refusal.
+**Why it exists.** A tag here is a distribution artifact. People install by
+checking out a release tag and running its `setup`, which copies that tag's
+`handle_metadata` and hooks into their repository. Deleting or moving a tag
+would change what an install pinned to it gets, with nothing to show the
+change. Support for installing through the pre-commit framework is planned
+([#72][i72]), and its users would pin `rev:` to a tag in the same way. The
+ruleset turns *a pushed tag is never moved* (`CONVENTIONS.md` *Versioning &
+tagging*) from a convention into a refusal.
 
 What the JSON cannot say — the repo-specific reasoning:
 
@@ -191,14 +210,23 @@ means the same as that line.
 ## Deferred work — decided, tracked, not forgotten
 
 Each row is a deliberate deferral: the decision and its precondition are
-recorded here, and the tracked issue carries the full reasoning and the
-acceptance criteria.
+recorded here. Where a row names an issue, that issue carries the full
+reasoning and the acceptance criteria.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| A `perltidy` hook | Reformatting, in the same change, the test files that do not match `.perltidyrc`; otherwise the hook fails on its first run. | [#47][i47] |
+| A `perltidy` hook | Reformatting, in the same change, every test file and every module under `t/lib/` that does not match `.perltidyrc`; otherwise the hook fails on its first run. | [#47][i47] |
 | A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#47][i47] |
-| The fixing hooks (trailing whitespace, end of file) | A fix configuration of their own: they can only rewrite files, and `.pre-commit-config.yaml` is check-only. | None open: recorded on [#10][i10], now closed, and not carried by [#47][i47]. |
+| The fixing hooks (trailing whitespace, end of file) | Adopting another hook that rewrites files, most likely `perltidy` in its fixing form. See below. | No issue; recorded here. |
+
+**Why the fixing hooks wait.** They can only rewrite files, and
+`.pre-commit-config.yaml` is check-only, so they need a fix configuration of
+their own. Neither a commit nor CI would use that configuration, so for these
+two hooks alone it would be one more set of unused pins to keep current. In
+the documents, the Markdown lint already refuses a bad end of file and any
+trailing spaces other than a two-space line break. When another hook that
+rewrites files is adopted, create the fix configuration for it and put these
+two in the same file.
 
 **Rejected, not deferred: the merge-finalization sentinel** (operator,
 2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's
@@ -235,8 +263,8 @@ still outranks this gate.
 [tag-ruleset]: ../.github/rulesets/protect-tags.json
 [precommit]: ../.pre-commit-config.yaml
 [conv]: CONVENTIONS.md
-[i10]: https://github.com/harleypig/gitperms/issues/10
 [i11]: https://github.com/harleypig/gitperms/issues/11
 [i33]: https://github.com/harleypig/gitperms/issues/33
 [i47]: https://github.com/harleypig/gitperms/issues/47
 [i58]: https://github.com/harleypig/gitperms/issues/58
+[i72]: https://github.com/harleypig/gitperms/issues/72

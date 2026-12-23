@@ -31,12 +31,13 @@ tag triggers**. All four, plus the signing posture:
   outward-facing and confirm first; knowing that nothing fires here is what
   makes the confirmation cheap rather than fraught.
 
-  The real consequence is **downstream, and delayed**: pre-commit consumers
-  pin `rev:` to a tag, and pre-commit clones this repo *at that tag* to run
-  `handle_metadata`. A tag is therefore a **distribution artifact** — which
-  is why a `v*` tag is protected server-side against deletion and
-  re-pointing rather than left to this convention alone (`WORKFLOW.md` *Tag
-  protection*, [#12][i12]).
+  The real consequence is **downstream, and delayed**: people install by
+  checking out a release tag and running its `setup`, which copies that tag's
+  `handle_metadata` and hooks into their repository. A tag is therefore a
+  **distribution artifact** — which is why a `v*` tag is protected server-side
+  against deletion and re-pointing rather than left to this convention alone
+  (`WORKFLOW.md` *Tag protection*, [#12][i12]). Installing through the
+  pre-commit framework, with `rev:` pinned to a tag, is planned ([#72][i72]).
 
 ### The version line — pre-stable, first tag `v0.1.0`
 
@@ -95,6 +96,7 @@ version says that one happened.
 [i22]: https://github.com/harleypig/gitperms/issues/22
 [i46]: https://github.com/harleypig/gitperms/issues/46
 [i49]: https://github.com/harleypig/gitperms/issues/49
+[i72]: https://github.com/harleypig/gitperms/issues/72
 [legacy]: https://github.com/harleypig/gitperms/tree/legacy
 [qa]: QA.md
 [tests]: TESTS.md

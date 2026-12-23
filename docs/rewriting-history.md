@@ -1,15 +1,15 @@
 # Amend, rebase and cherry-pick
 
 An amend or a rebase makes new commits, and the `post-commit` hook writes a
-fresh note for each from the files as they are on disk. The exception is
-`git rebase --apply`, which does not run that hook; its notes are
-[made when the rebase finishes](#notes-under-git-rebase---apply). During a
-rebase the files have the modes git's checkout gives them (a 0700 file comes
-back 0755), so the fresh note alone would lose what was recorded.
+fresh note for each from the files as they are on disk. During a rebase the
+files have the modes git's checkout gives them (a 0700 file comes back 0755),
+so the fresh note alone would lose what was recorded. The exception is
+`git rebase --apply`, which does not run `post-commit`; the notes for its
+commits are [made when the rebase finishes](#notes-under-git-rebase---apply).
 
-The `post-rewrite` hook fixes that by carrying records over from the old
-commits' notes. Git gives the hook each old commit and its replacement, and
-the hook runs `handle_metadata --rewrite amend` or `--rewrite rebase`.
+The `post-rewrite` hook prevents that loss by carrying records over from the
+old commits' notes. Git gives the hook each old commit and its replacement,
+and the hook runs `handle_metadata --rewrite amend` or `--rewrite rebase`.
 
 ## Which record is kept
 
@@ -48,17 +48,22 @@ fresh notes. When the rebase finishes, the `post-rewrite` hook makes a note
 for each one from two others:
 
 1. It starts from the note of the commit the new one now follows, and keeps
-   the records whose paths are the same in both commits.
-2. It lays the old commit's records over those, for each path that is the same
-   in the old commit and the new one.
+   the records whose paths are unchanged between those two commits.
+2. It adds the old commit's records for paths that are unchanged between the
+   old commit and the new one. Where both notes have a record, the old
+   commit's wins.
 
 A path that neither note describes gets no record. The usual case is a file
 merged from edits on both sides. It stays at the mode the checkout gave it,
-and your next commit records that mode, so set the one you want first. An old
-commit that had no note gives the new one none.
+and your next commit records that mode, so set the mode you want before you
+commit.
 
-A permission you change and amend at a conflict stop is kept, as it is at an
-`edit` stop, and with the same exception.
+If the old commit had no note, the new commit gets none either.
+
+A permission you change at a conflict stop and amend is kept, on that commit
+and on the commits replayed after it, as it is at an `edit` stop. Here too, a
+file set to exactly the mode a checkout gives it (0755, say) may not keep that
+mode.
 
 ## Your files after a rebase
 

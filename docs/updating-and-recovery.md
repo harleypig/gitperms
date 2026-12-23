@@ -49,8 +49,8 @@ If it prints anything, update. Four differences matter most:
   [The privileged fields][privileged].
 - **A `handle_metadata` from `v0.1.1` or earlier** leaves a file alone when
   its mode stops you reading it, loses a mode you set at a rebase's `edit`
-  stop if a later fixup rewrites the file, and leaves the commits
-  `git rebase --apply` makes without notes. Newer versions handle all three.
+  stop if a later fixup rewrites the file, and writes no notes for the commits
+  that `git rebase --apply` makes. Newer versions handle all three.
 
 Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
 tool. The hooks go in the directory git runs hooks from, which is `.git/hooks`

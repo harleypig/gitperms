@@ -6,8 +6,8 @@ every commit, and puts it back when you check that commit out.
 
 ## Why
 
-Use it when files in a repository need permissions that git would lose. It
-records and restores:
+Use gitperms when files in a repository need permissions that git would lose.
+It records and restores:
 
 - the ordinary permission bits (read, write and execute)
 - access and modification times ([access times are best-effort][atime])
@@ -21,13 +21,18 @@ in a repository [whose own config turns that on][privileged].
 ## Install
 
 gitperms runs on Linux and needs git 2.18 or later and Perl 5.14 or later,
-with no modules beyond those Perl ships with. Clone it anywhere, read `setup`
-(it is short), and run it on the repository you want to track:
+with no modules beyond those Perl ships with. Clone it anywhere, check out the
+newest release, read `setup` (it is short), and run it on the repository you
+want to track:
 
 ```sh
 git clone https://github.com/harleypig/gitperms
+git -C gitperms checkout "$(git -C gitperms tag -l 'v*' --sort=-v:refname | head -n 1)"
 gitperms/setup /path/to/your/repo
 ```
+
+gitperms is pre-stable: any `v0` release can break what you have, so [stay on
+an exact tag][version].
 
 `setup` installs git hooks and adds push and fetch settings, which change what
 a plain `git push` sends. [Installing gitperms][installing] lists both, and
@@ -59,7 +64,8 @@ touch -a 1798009243 -m 1798009243 app.conf
 Done setting ...
 ```
 
-`--help` lists the options, and [Using gitperms][using] explains them.
+`handle_metadata --help` lists the options, and [Using gitperms][using]
+covers running the tool by hand.
 
 The notes live under `refs/notes/gitperms` and travel with the repository when
 you push and fetch. **Fetch them only from a remote where you trust everyone
@@ -76,10 +82,8 @@ with push access**: a note can change the mode of any tracked file. See
   the cases that are not covered.
 - [Trusting the notes][trusting]: what a fetched note can do, and the settings
   that limit it.
-- [Updating an install and recovering diverged notes][updating].
-
-gitperms is pre-stable: any `v0` release can break what you have, so
-[pin an exact tag][version].
+- [Updating an install and recovering diverged notes][updating]: moving to a
+  newer gitperms, and merging notes that have diverged from the remote's.
 
 ## Contributing
 

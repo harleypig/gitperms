@@ -46,7 +46,7 @@ If it prints anything, update. Four differences matter most:
 - **A `handle_metadata` from before `v0.1.0`** can apply the privileged fields
   from any note without being asked. If your repository relies on those fields
   being restored, turn on `gitperms.restorePrivileged` in each clone; see
-  [Trusting the notes][privileged].
+  [The privileged fields][privileged].
 - **A `handle_metadata` from `v0.1.1` or earlier** leaves a file alone when
   its mode stops you reading it, and loses a mode you set at a rebase's `edit`
   stop if a later fixup rewrites the file. Newer versions handle both.

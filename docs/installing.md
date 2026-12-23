@@ -12,10 +12,10 @@ pre-stable: until `1.0.0`, any release can change the note format,
 and such a release raises only the middle number. Read what changed before
 moving to a new `0.y` release, and pin an exact tag rather than a range.
 
-Notes are stored as JSON. Notes in the YAML format that the earlier code wrote
-are not read, and there is no conversion: checking out a commit whose note is
-YAML prints a JSON error and restores nothing. The earlier, YAML-based code is
-kept on the [`legacy` branch][legacy].
+Notes are stored as JSON. An earlier version of gitperms, kept on the
+[`legacy` branch][legacy], wrote them as YAML. Those notes are not read, and
+there is no conversion: checking out a commit whose note is YAML prints a JSON
+error and restores nothing.
 
 ## Running setup
 
@@ -36,10 +36,11 @@ not needed after that. It refuses to run, and changes nothing, when:
   already exists.
 
 It warns, but still installs, when `core.hooksPath` names a directory with
-files git tracks. The hooks it puts there can be committed. In a clone whose
-`core.hooksPath` points at that directory, `setup` refuses to run because the
-hooks already exist, and they fail until you copy `handle_metadata` into the
-clone's `.git/hooks` by hand.
+files git tracks. The hooks it puts there can then be committed. If they are,
+a clone whose `core.hooksPath` points at that directory gets the hooks but not
+the tool. `setup` refuses to run there because the hooks already exist, and
+the hooks fail until you copy `handle_metadata` into that clone's `.git/hooks`
+by hand.
 
 ## Adding gitperms to hooks you already have
 
@@ -47,9 +48,13 @@ When hooks already exist, add gitperms to them by hand. Each gitperms hook is
 a short script that calls `handle_metadata`. [Step 1 of the update
 procedure][step1] shows where each file goes, but its `cp` and `ln` replace
 existing hooks, so copy each gitperms hook's lines into your own hook of the
-same name instead. Then add the three config lines shown under
-[The remote settings](#the-remote-settings), with your remote's name in place
-of `origin`.
+same name instead.
+
+Copy `handle_metadata` itself into the main repository's `.git/hooks`, and
+keep it executable. It goes there even when `core.hooksPath` is set, because
+that is where the hooks look for it. Then add the three config lines shown
+under [The remote settings](#the-remote-settings), with your remote's name in
+place of `origin`.
 
 ## What setup changes
 
@@ -72,8 +77,9 @@ and in every linked worktree.
 
 ### The remote settings
 
-In the repository's config `setup` adds three lines for the remote `origin`,
-or for the only remote if that has another name. For `origin` they are:
+In the repository's config, `setup` adds three lines for the remote `origin`,
+or for the only remote if that has another name. For `origin`, these commands
+add the same lines:
 
 ```sh
 git config --add remote.origin.push  HEAD
@@ -86,9 +92,9 @@ prints the three commands for you to run with your remote's name.
 
 With those lines, a plain `git push` sends the branch you are on together with
 the notes, and a plain `git fetch` brings in other people's notes. Nothing is
-forced: no line starts with `+`, so neither command can overwrite a branch, a
-tag or a note that someone else wrote. These settings have costs you should
-know about:
+forced: none of the values starts with `+`, so neither command can overwrite a
+branch, a tag or a note that someone else wrote. These settings have costs you
+should know about:
 
 - A plain `git push` publishes the branch you are on even when it has no
   upstream yet. Git's default would refuse.
@@ -100,8 +106,8 @@ know about:
   until you [merge them][refused]. The branch itself is still pushed; only the
   notes are refused.
 
-Only `refs/notes/gitperms` travels. Any other notes namespace is not pushed or
-fetched by these lines.
+Only `refs/notes/gitperms` travels. These lines do not push or fetch any other
+notes namespace.
 
 [legacy]: https://github.com/harleypig/gitperms/tree/legacy
 [readme]: ../README.md

@@ -6,10 +6,12 @@ remote can change the note on any commit, including commits you already have,
 and the branch protection most hosts offer covers branches, not notes.
 
 So fetch gitperms notes only from a remote where you trust everyone with push
-access. Root raises the stakes: never run a checkout, pull or `--set` as root
-in a clone whose notes come from a remote you do not control, or in a working
-tree another local user can write to, because while `--set` runs that user can
-redirect a change by swapping a parent directory.
+access.
+
+Root raises the stakes. Never run a checkout, pull or `--set` as root in a
+clone whose notes come from a remote you do not control. Never do it in a
+working tree another local user can write to, either: while `--set` runs, that
+user can redirect a change by swapping a parent directory.
 
 ## What is checked
 
@@ -34,9 +36,9 @@ editing one changes the other.
 
 ## The privileged fields
 
-These are the setuid, setgid and sticky bits, owner and group, and attribute
-flags. `--save` records them in every repository, and `--set` applies them
-only where you turn them on:
+The privileged fields are the setuid, setgid and sticky bits, owner and group,
+and attribute flags. `--save` records them in every repository, and `--set`
+applies them only where you turn them on:
 
 ```sh
 git config --local gitperms.restorePrivileged true
@@ -45,9 +47,9 @@ git config --local gitperms.restorePrivileged true
 This true-or-false setting counts only in the repository's own config:
 `.git/config`, or the per-worktree config where git's `worktreeConfig`
 extension is on. gitperms ignores it in global or system config, from `-c` or
-the environment, and in files the repository's config includes, and a run
-without `--quiet` says so when it finds the setting only there. A fetch never
-writes the repository's config, so no note can turn it on.
+the environment, and in files the repository's config includes. If it finds
+the setting only in one of those places, a run without `--quiet` says so. A
+fetch never writes the repository's config, so no note can turn it on.
 
 Turning it on says you trust everyone who can push notes to the repository's
 remote to set those fields on your files. Even then, giving a file to another
@@ -57,7 +59,7 @@ With the setting off, `--set` leaves a file's setuid, setgid and sticky bits
 as they are and takes only the ordinary permission bits from the note, and it
 does not change owner, group or attribute flags. A note can neither add those
 bits nor remove them. A clone without the setting can still lose them over
-time: when git rewrites a file its setuid, setgid and sticky bits are gone,
+time: when git rewrites a file, its setuid, setgid and sticky bits are gone,
 `--set` does not put them back, and your next commit records the file without
 them.
 

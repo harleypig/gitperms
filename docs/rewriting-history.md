@@ -1,12 +1,14 @@
 # Amend, rebase and cherry-pick
 
 An amend or a rebase makes new commits, and the `post-commit` hook writes a
-fresh note for each from the files as they are on disk. During a rebase those
-files have the modes git's checkout gives them (a 0700 file comes back 0755),
-so the fresh note alone would lose what was recorded.
+fresh note for each from the files as they are on disk. The exception is
+`git rebase --apply`, which [writes no notes](#your-files-after-a-rebase).
+During a rebase the files have the modes git's checkout gives them (a 0700
+file comes back 0755), so the fresh note alone would lose what was recorded.
 
-The `post-rewrite` hook fixes that. It runs `handle_metadata --rewrite amend`
-or `--rewrite rebase`, and git hands it each old and new commit.
+The `post-rewrite` hook fixes that by carrying records over from the old
+commits' notes. Git gives the hook each old commit and its replacement, and
+the hook runs `handle_metadata --rewrite amend` or `--rewrite rebase`.
 
 ## Which record is kept
 
@@ -22,11 +24,13 @@ its fresh record. Which record wins depends on the rewrite:
 - After a rebase, a record carried from the old commit replaces the fresh one.
 - A rebased commit also takes a path's record from its parent, when that
   parent was rewritten earlier in the same rebase and the path is the same in
-  both. This covers a fixup moved ahead of a later commit: the later commit's
-  copy of the file then differs from the copy it had before, so its own old
-  record no longer matches, and the record comes from the squashed commit
-  before it instead. If the old commit had changed that path's record itself
-  (0700 to 0750, say, which git cannot see), its own record wins.
+  both. This matters when you move a fixup ahead of commits that do not change
+  its file. Their copies of the file then differ from their old copies, so
+  their old records no longer match, and each takes the record from its
+  rewritten parent instead.
+- There is an exception to taking the parent's record. When the old commit had
+  itself changed the path's record (0700 to 0750, say, which git cannot see)
+  and the rebase left the file's content alone, the commit's own record wins.
 - A permission you change at an `edit` stop and amend is kept, on that commit
   and on the commits replayed after it, even when a later fixup in the same
   rebase rewrites the file.

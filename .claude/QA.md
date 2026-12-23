@@ -171,9 +171,9 @@ tool, and tier 1 tests it as such.
 
 ### 13. Documentation — Missing
 
-- **User-facing: Missing.** The `README.md` is the user documentation, and
-  describes the `v0.1.0` release. Nothing checks it against the code, and no
-  check has been chosen or declined.
+- **User-facing: Missing.** `README.md` and the pages under `docs/` are the
+  user documentation. Nothing checks them against the code, and no check has
+  been chosen or declined.
 - **Markdown lint: Missing**, as under Lint.
 
 ### 14. Code review — Active, informal

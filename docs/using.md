@@ -1,8 +1,9 @@
 # Using gitperms
 
 Once the hooks are in, there is nothing to run: commit as usual, and check out
-as usual. This page covers running the tool by hand, which files it skips, and
-what happens when a note cannot be used.
+as usual. This page covers running the tool by hand, what the hooks print,
+which files are skipped, what happens when a note cannot be used, and why
+access times are only approximate.
 
 ## Commands
 
@@ -47,16 +48,17 @@ printed from any directory.
 Saving and restoring both skip a file with uncommitted changes to its content:
 it is work in progress, and not gitperms' to record or overwrite. A file whose
 only change is its mode is not skipped, since repairing that is what the tool
-is for. The same goes for a file of yours whose mode stops you reading it. Git
-reports such a file as modified whatever it holds, so gitperms skips it only
-when its size differs from the committed copy's.
+is for.
+
+A file of yours whose mode stops you reading it is a special case. Git reports
+it as modified whatever it holds, so gitperms skips it only when its size
+differs from the committed copy's.
 
 ## When a note cannot be used
 
 `--set` refuses all of a note it cannot use, changes no file and exits 1. That
-covers a note that is not gitperms JSON, one over the
-[size limit][limit], or one that fails the checks in
-[Trusting the notes][trusting].
+covers a note that is not gitperms JSON, one over the [size limit][limit], and
+one refused as a whole by the checks in [Trusting the notes][trusting].
 
 The `post-checkout` and `post-merge` hooks print the same refusal but exit 0,
 because by then the checkout or merge has already happened. `git checkout`,
@@ -70,13 +72,13 @@ and `--set` prints a message, unless you pass `--quiet`, and exits 0.
 
 ## Access times are best-effort
 
-When gitperms saves a snapshot (`handle_metadata --save`, which the
-`post-commit` hook runs), it records each tracked file's access time (atime)
-along with its mode, owner, mtime and the rest. When it restores one
-(`handle_metadata --set`), it puts back exactly the atime the snapshot holds.
+When gitperms saves a note (`handle_metadata --save`, which the `post-commit`
+hook runs), it records each tracked file's access time (atime) along with its
+mode, owner, modification time (mtime) and the rest. When it restores from one
+(`handle_metadata --set`), it puts back exactly the atime the note holds.
 
 The recorded atime is usually not when the file was last read. It is typically
-the moment the snapshot was taken.
+the moment the note was saved.
 
 The reason is the order of the work. Before gitperms looks up any file's
 metadata, it runs `git status` to find files with uncommitted changes, so it
@@ -91,7 +93,8 @@ How the filesystem is mounted changes the picture again. On Linux, a
 filesystem mounted `noatime` never updates access times, and one mounted
 `relatime` (the kernel default since Linux 2.6.30) updates them only some of
 the time; see mount(8). Depending on the system, the recorded atime may be the
-snapshot time, an older read, or a value that was never updated at all.
+time the note was saved, an older read, or a value that was never updated at
+all.
 
 Treat a restored atime as a hint, not as a record of when the file was last
 read. gitperms does not try to correct for this. The mtime is not affected and

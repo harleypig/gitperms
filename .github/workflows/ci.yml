@@ -110,6 +110,7 @@ jobs:
     # hash-pinned requirements changes only by an edit here. The newer
     # ubuntu-26.04 label is unknown to actionlint 1.7.12.
     runs-on: ubuntu-24.04
+    # First run 16 s (2026-12-22). The rest is room for a slow registry.
     timeout-minutes: 5
 
     steps:

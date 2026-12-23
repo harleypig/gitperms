@@ -7,7 +7,8 @@
 #
 # - trailing-whitespace and end-of-file-fixer can only fix (they rewrite the
 #   file), so they do not belong in a check-only config. They would go in a
-#   separate fix config, which this repository does not have yet.
+#   separate fix config, which waits for a hook that would be run from it;
+#   .claude/WORKFLOW.md *Deferred work* has the reason.
 # - perltidy: ten of the test files and both modules under t/lib/ do not
 #   match .perltidyrc, so the hook would fail on its first run. Adding it
 #   means reformatting those files in the same change (issue 47).
@@ -30,8 +31,15 @@ repos:
       # anyway; this catches it before any work is built on the wrong branch.
       - id: no-commit-to-branch
         args: [--branch, master]
+      # Without its flag, each of these two reads state only a local commit
+      # has, and passes in CI having checked nothing: the first looks only
+      # during a merge or rebase, the second only at newly staged files.
+      # --assume-in-merge also refuses a line of exactly seven `=`, which
+      # Markdown allows under a heading; use a `#` heading instead.
       - id: check-merge-conflict
+        args: [--assume-in-merge]
       - id: check-added-large-files
+        args: [--enforce-all]
       - id: check-case-conflict
       # post-merge is a symlink to post-checkout; this catches it being left
       # dangling by a rename.
@@ -43,6 +51,13 @@ repos:
       - id: check-yaml
       - id: check-json
       - id: detect-private-key
+
+  # Reads .markdownlint.json from the repository root. The docker variant
+  # runs the same image here and in CI, whatever node the host has.
+  - repo: https://github.com/igorshubovych/markdownlint-cli
+    rev: v0.50.1
+    hooks:
+      - id: markdownlint-docker
 
   - repo: local
     hooks:

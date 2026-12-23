@@ -126,9 +126,13 @@ tier3_available() {
 
 ##############################################################################
 # Tier runners
+#
+# run_tier calls each of these by a name it builds, "run_tier${tier}". That is
+# a call shellcheck cannot see, hence the SC2329 (never invoked) exceptions.
 
 #-----------------------------------------------------------------------------
 
+# shellcheck disable=SC2329
 run_tier1() {
 
   # -I t/lib rather than -l: the helpers live beside the tests, not in a
@@ -141,6 +145,7 @@ run_tier1() {
 
 #-----------------------------------------------------------------------------
 
+# shellcheck disable=SC2329
 run_tier2() {
 
   "$here/t/tier2/run.sh" "$@"
@@ -149,6 +154,7 @@ run_tier2() {
 
 #-----------------------------------------------------------------------------
 
+# shellcheck disable=SC2329
 run_tier3() {
 
   "$here/t/tier3/run.sh" "$@"

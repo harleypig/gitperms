@@ -16,7 +16,7 @@ use Config     ();
 use File::Spec ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo qw( capture );
+use GitPerms::Test::Repo    qw( capture );
 
 my $script = GitPerms::Test::Harness::script_path();
 
@@ -40,7 +40,7 @@ ok -x $script, 'handle_metadata is executable';
   SKIP: {
 
     skip 'setup is not present', 1
-      if !-e $setup;
+      if ! -e $setup;
 
     my ( undef, $err, $status ) = capture( '/bin/sh', '-n', $setup );
 
@@ -79,11 +79,11 @@ ok -x $script, 'handle_metadata is executable';
 
   my %pragma = map { $_ => 1 } qw( Config );
 
-  my @checked = grep { !$pragma{ $_ } } @modules;
+  my @checked = grep { ! $pragma{ $_ } } @modules;
 
   ok scalar @checked, 'the script imports at least one module';
 
-  my $lib = $Config::Config{ privlib };
+  my $lib  = $Config::Config{ privlib };
   my $arch = $Config::Config{ archlib };
 
   for my $module ( @checked ) {
@@ -96,7 +96,7 @@ ok -x $script, 'handle_metadata is executable';
 
       my $candidate = File::Spec->catfile( $root, $relative );
 
-      next if !-e $candidate;
+      next if ! -e $candidate;
 
       $found = $candidate;
       last;
@@ -106,7 +106,7 @@ ok -x $script, 'handle_metadata is executable';
     ok defined $found, "$module ships with perl (found under privlib/archlib)"
       or diag "$module was not found in $lib or $arch -- it is not a core module";
 
-  }
+  } ## end for my $module ( @checked)
 }
 
 #-------------------------------------------------------------------------------
@@ -122,7 +122,7 @@ ok -x $script, 'handle_metadata is executable';
   SKIP: {
 
     skip 'harness did not load', 1
-      if !defined $pkg;
+      if ! defined $pkg;
 
     my @expected = qw(
       run_cmd get_git_dir get_toplevel
@@ -132,11 +132,11 @@ ok -x $script, 'handle_metadata is executable';
       get_file_flags set_file_flags read_flags
     );
 
-    my @missing = grep { !$pkg->can( $_ ) } @expected;
+    my @missing = grep { ! $pkg->can( $_ ) } @expected;
 
     is_deeply \@missing, [], 'every expected subroutine is reachable through the harness';
 
-  }
+  } ## end SKIP:
 }
 
 done_testing();

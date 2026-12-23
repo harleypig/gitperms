@@ -18,13 +18,12 @@ use Test::More;
 
 use File::Spec ();
 
-use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo qw( capture_in git_available new_repo git_in write_file commit_all setup_path );
 
 plan skip_all => 'git is not available'
   if ! git_available();
 
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
+my $setup = setup_path();
 
 #-------------------------------------------------------------------------------
 # A seed repository with a commit on master, a branch `other` and a tag `v1`,

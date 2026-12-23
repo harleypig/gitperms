@@ -15,12 +15,11 @@ use Test::More;
 use File::Spec ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all run_script note_for_head );
+use GitPerms::Test::Repo
+  qw( capture_in git_available new_repo git_in write_file commit_all run_script note_for_head installed_repo );
 
 plan skip_all => 'git is not available'
   if ! git_available();
-
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
 
 #-------------------------------------------------------------------------------
 
@@ -41,12 +40,7 @@ sub committed_repo {
 
 sub linked_worktree {
 
-  my $repo = new_repo();
-
-  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
-
-  die "setup failed (status $status): $out$err"
-    if $status != 0;
+  my $repo = installed_repo();
 
   write_file( $repo, 'plain', "plain\n" );
   commit_all( $repo, 'one' );
@@ -59,7 +53,7 @@ sub linked_worktree {
 
   return ( $repo, $linked, $script );
 
-} ## end sub linked_worktree
+}
 
 #-------------------------------------------------------------------------------
 # The command a hint tells the user to run: the indented line ending in

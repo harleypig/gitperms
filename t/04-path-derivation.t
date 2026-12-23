@@ -19,16 +19,16 @@ use lib 't/lib';
 
 use Test::More;
 
-use Cwd       ();
+use Cwd        ();
 use File::Copy ();
 use File::Path qw( mkpath );
 use File::Spec ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo qw( git_available new_repo git_in write_file commit_all run_script note_for_head );
+use GitPerms::Test::Repo    qw( git_available new_repo git_in write_file commit_all run_script note_for_head );
 
 plan skip_all => 'git is not available'
-  if !git_available();
+  if ! git_available();
 
 #-------------------------------------------------------------------------------
 
@@ -36,8 +36,8 @@ sub fresh_repo {
 
   my $repo = new_repo();
 
-  write_file( $repo, 'plain',        "content\n" );
-  write_file( $repo, 'sub/nested',   "nested\n" );
+  write_file( $repo, 'plain',         "content\n" );
+  write_file( $repo, 'sub/nested',    "nested\n" );
   write_file( $repo, 'sub/deep/leaf', "leaf\n" );
 
   commit_all( $repo, 'initial' );
@@ -54,7 +54,7 @@ sub saved_ok {
   my $ok = $result->{ exit } == 0 && $result->{ stdout } =~ /Done saving/;
 
   diag "exit=$result->{exit}\nstdout: $result->{stdout}\nstderr: $result->{stderr}"
-    if !$ok;
+    if ! $ok;
 
   return ok $ok, $label;
 
@@ -93,7 +93,7 @@ subtest 'from a subdirectory' => sub {
 
     git_in( $repo, 'notes', '--ref', 'gitperms', 'remove', 'HEAD' );
 
-  }
+  } ## end for my $rel ( 'sub'...)
 
 };
 
@@ -114,8 +114,7 @@ subtest 'from a linked worktree, where .git is a file' => sub {
 
   saved_ok $result, 'saves from inside a linked worktree';
 
-  my ( $note, undef, $note_status )
-    = git_in( $repo, '-C', $linked, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
+  my ( $note, undef, $note_status ) = git_in( $repo, '-C', $linked, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
 
   is $note_status, 0, 'a note is attached to the worktree HEAD';
   like $note, qr/"plain"/, '...and it describes the worktree contents';
@@ -191,16 +190,11 @@ subtest 'outside any repository' => sub {
   my $repo = fresh_repo();
 
   # $repo->{base} contains the repository but is not itself one.
-  my $result = run_script(
-    $repo, ['--save'],
-    cwd => $repo->{ base },
-    env => { GIT_DIR => undef, GIT_WORK_TREE => undef },
-  );
+  my $result = run_script( $repo, ['--save'], cwd => $repo->{ base }, env => { GIT_DIR => undef, GIT_WORK_TREE => undef }, );
 
   isnt $result->{ exit }, 0, 'exits non-zero outside a repository';
 
-  like $result->{ stderr }, qr/System error|Unable to get (?:git|top level) directory|not a git repository/i,
-    'and says why';
+  like $result->{ stderr }, qr/System error|Unable to get (?:git|top level) directory|not a git repository/i, 'and says why';
 
   unlike $result->{ stdout }, qr/Done saving/, 'nothing was saved';
 
@@ -243,7 +237,7 @@ subtest 'from inside the git directory itself' => sub {
   my $git_answers_empty = $toplevel_status == 0 && $toplevel !~ /\S/;
 
   my $chdir_empty_succeeds = do {
-    no warnings 'deprecated';  ## no critic ( TestingAndDebugging::ProhibitNoWarnings )
+    no warnings 'deprecated'; ## no critic ( TestingAndDebugging::ProhibitNoWarnings )
     my $cwd = Cwd::getcwd();
     my $ok  = chdir q{};
     chdir $cwd or die "unable to return to $cwd: $!";
@@ -271,11 +265,7 @@ subtest 'from inside the git directory itself' => sub {
 
   chmod 0600, $decoy;
 
-  my $result = run_script(
-    $repo, ['--set'],
-    cwd => $git_dir,
-    env => { GIT_DIR => undef },
-  );
+  my $result = run_script( $repo, ['--set'], cwd => $git_dir, env => { GIT_DIR => undef }, );
 
   SKIP: {
 
@@ -284,16 +274,13 @@ subtest 'from inside the git directory itself' => sub {
 
     isnt $result->{ exit }, 0, 'exits non-zero from inside .git';
 
-    like $result->{ stderr }, qr/must be run in a work tree/,
-      'git\'s own explanation reaches the user';
+    like $result->{ stderr }, qr/must be run in a work tree/, 'git\'s own explanation reaches the user';
 
   }
 
-  unlike $result->{ stdout }, qr/Done setting/,
-    'the script does not report success after failing to find a work tree';
+  unlike $result->{ stdout }, qr/Done setting/, 'the script does not report success after failing to find a work tree';
 
-  is sprintf( '%04o', ( stat $decoy )[2] & 07777 ), '0600',
-    'a file in $HOME at a tracked path is left alone';
+  is sprintf( '%04o', ( stat $decoy )[2] & 07777 ), '0600', 'a file in $HOME at a tracked path is left alone';
 
 };
 
@@ -313,7 +300,7 @@ subtest 'an empty toplevel is refused rather than followed' => sub {
   chomp $real_git;
 
   plan skip_all => 'cannot locate the real git'
-    if !length $real_git;
+    if ! length $real_git;
 
   my $repo = fresh_repo();
 
@@ -348,10 +335,7 @@ SH
 
   chmod 0600, $decoy;
 
-  my $result = run_script(
-    $repo, ['--set'],
-    env => { PATH => $bin . ':' . ( $ENV{ PATH } || q{} ), GIT_DIR => undef },
-  );
+  my $result = run_script( $repo, ['--set'], env => { PATH => $bin . ':' . ( $ENV{ PATH } || q{} ), GIT_DIR => undef }, );
 
   isnt $result->{ exit }, 0, 'exits non-zero when git answers with an empty toplevel';
 
@@ -360,8 +344,7 @@ SH
 
   unlike $result->{ stdout }, qr/Done setting/, 'nothing was restored';
 
-  is sprintf( '%04o', ( stat $decoy )[2] & 07777 ), '0600',
-    'a file in $HOME at a tracked path is left alone';
+  is sprintf( '%04o', ( stat $decoy )[2] & 07777 ), '0600', 'a file in $HOME at a tracked path is left alone';
 
 };
 
@@ -372,11 +355,8 @@ subtest 'a submodule has its own gitdir pointer' => sub {
 
   # file:// keeps this off the network and away from protocol.file.allow for
   # the add itself; older git needs the flag, newer git needs it too.
-  my ( undef, $err, $status ) = git_in(
-    $outer,
-    '-c', 'protocol.file.allow=always',
-    'submodule', 'add', '--quiet', $inner->{ root }, 'modules/inner',
-  );
+  my ( undef, $err, $status )
+    = git_in( $outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', $inner->{ root }, 'modules/inner', );
 
   plan skip_all => "git submodule add failed: $err"
     if $status != 0;
@@ -391,8 +371,7 @@ subtest 'a submodule has its own gitdir pointer' => sub {
 
   saved_ok $result, 'saves from inside a submodule';
 
-  my ( $note, undef, $note_status )
-    = git_in( $outer, '-C', $path, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
+  my ( $note, undef, $note_status ) = git_in( $outer, '-C', $path, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
 
   is $note_status, 0, 'the note is attached to the submodule HEAD, not the superproject';
 

@@ -15,57 +15,11 @@ use lib 't/lib';
 use Test::More;
 
 use File::Spec ();
-use JSON::PP   ();
 
-use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo qw( capture_in git_available new_repo git_in write_file commit_all setup_path installed_repo note_modes );
 
 plan skip_all => 'git is not available'
   if ! git_available();
-
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
-
-#-------------------------------------------------------------------------------
-
-sub installed_repo {
-
-  my $repo = new_repo();
-
-  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
-
-  die "setup failed (status $status): $out$err"
-    if $status != 0;
-
-  return $repo;
-
-}
-
-#-------------------------------------------------------------------------------
-# path -> chmod from the note on HEAD of $dir, or undef when there is no
-# usable note.
-
-sub note_modes {
-
-  my ( $repo, $dir ) = @_;
-
-  my ( $out, undef, $status ) = git_in( $repo, '-C', $dir, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
-
-  return if $status != 0;
-
-  my $note = eval { JSON::PP->new->decode( $out ) }
-    or return;
-
-  my %mode;
-
-  for my $md ( values %$note ) {
-    for my $record ( values %$md ) {
-      $mode{ $_ } = $record->{ chmod } for @{ $record->{ name } };
-    }
-  }
-
-  return \%mode;
-
-} ## end sub note_modes
 
 #-------------------------------------------------------------------------------
 
@@ -152,7 +106,7 @@ subtest 'setup installs post-rewrite, and refuses over an existing one' => sub {
 
   write_file( $fresh, '.git/hooks/post-rewrite', "#!/bin/sh\n" );
 
-  my ( $out, undef, $status ) = capture_in( $fresh->{ base }, $fresh->{ env }, '/bin/sh', $setup, $fresh->{ root } );
+  my ( $out, undef, $status ) = capture_in( $fresh->{ base }, $fresh->{ env }, '/bin/sh', setup_path(), $fresh->{ root } );
 
   isnt $status, 0, 'setup refuses when a post-rewrite hook is already there';
   like $out, qr/rewrite/, 'and names it among the hooks it checks';
@@ -174,7 +128,7 @@ subtest 'amend after a chmod: the note says the new mode' => sub {
 
   my ( undef, $err ) = git_in( $repo, 'commit', '--quiet', '--amend', '-m', 'one, amended' );
 
-  is_deeply note_modes( $repo, $repo->{ root } ), { plain => '0640' }, 'the amend kept its own mode change'
+  is_deeply note_modes( $repo ), { plain => '0640' }, 'the amend kept its own mode change'
     or diag $err;
 
   chmod 0644, $plain;
@@ -199,7 +153,7 @@ subtest 'rebase: the 0700 survives and the added file is covered' => sub {
   is $status >> 8, 0, 'the rebase succeeded'
     or diag $err;
 
-  is_deeply note_modes( $repo, $repo->{ root } ), { plain => '0600', second => '0644', sidefile => '0700' },
+  is_deeply note_modes( $repo ), { plain => '0600', second => '0644', sidefile => '0700' },
     'the rebased commit records sidefile at 0700 and covers second'
     or diag $err;
 
@@ -231,7 +185,7 @@ subtest 'rebase in a linked worktree' => sub {
 
   unlike $err, qr/not found/, 'and no hook complained of a missing path';
 
-  is_deeply note_modes( $repo, $linked ), { plain => '0600', second => '0644', sidefile => '0700' },
+  is_deeply note_modes( $repo, 'HEAD', $linked ), { plain => '0600', second => '0644', sidefile => '0700' },
     'the rebased commit records sidefile at 0700 and covers second';
 
 };

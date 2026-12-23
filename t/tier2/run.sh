@@ -34,6 +34,9 @@ PERL_IMAGES=${PERL_IMAGES:-'perl:5.22 perl:5.26 perl:5.30 perl:5.34 perl:5.38 pe
 
 ##############################################################################
 
+# The only call, at the end of this file, is commented out until tier 2 has
+# tests, hence the SC2329 (never invoked) exception.
+# shellcheck disable=SC2329
 run_matrix() {
 
   status=0
@@ -54,7 +57,7 @@ run_matrix() {
 
   done
 
-  return $status
+  return "$status"
 
 }
 

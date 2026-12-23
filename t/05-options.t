@@ -14,7 +14,7 @@ use Test::More;
 use GitPerms::Test::Repo qw( git_available new_repo git_in write_file commit_all run_script note_for_head );
 
 plan skip_all => 'git is not available'
-  if !git_available();
+  if ! git_available();
 
 my $repo = new_repo();
 
@@ -29,11 +29,11 @@ subtest '--help' => sub {
 
   isnt $result->{ exit }, 0, '--help exits non-zero (it dies with the usage text)';
 
-  like $result->{ stderr }, qr/usage:/,       'usage line is shown';
-  like $result->{ stderr }, qr/--save/,       '--save is documented';
-  like $result->{ stderr }, qr/--set/,        '--set is documented';
-  like $result->{ stderr }, qr/--force/,      '--force is documented';
-  like $result->{ stderr }, qr/--quiet/,      '--quiet is documented';
+  like $result->{ stderr }, qr/usage:/,              'usage line is shown';
+  like $result->{ stderr }, qr/--save/,              '--save is documented';
+  like $result->{ stderr }, qr/--set/,               '--set is documented';
+  like $result->{ stderr }, qr/--force/,             '--force is documented';
+  like $result->{ stderr }, qr/--quiet/,             '--quiet is documented';
   like $result->{ stderr }, qr/--create-on-missing/, '--create-on-missing is documented';
 
 };
@@ -43,8 +43,8 @@ subtest 'neither --save nor --set' => sub {
   my $result = run_script( $repo, [] );
 
   isnt $result->{ exit }, 0, 'exits non-zero';
-  like $result->{ stderr }, qr/either --save or --set is required/, 'says which options are needed';
-  unlike $result->{ stdout }, qr/Done/, 'nothing was done';
+  like $result->{ stderr },   qr/either --save or --set is required/, 'says which options are needed';
+  unlike $result->{ stdout }, qr/Done/,                               'nothing was done';
 
 };
 
@@ -53,10 +53,10 @@ subtest '--save and --set together' => sub {
   my $result = run_script( $repo, [ '--save', '--set' ] );
 
   isnt $result->{ exit }, 0, 'exits non-zero';
-  like $result->{ stderr }, qr/mutually exclusive/, 'says they are mutually exclusive';
-  unlike $result->{ stdout }, qr/Done/, 'nothing was done';
+  like $result->{ stderr },   qr/mutually exclusive/, 'says they are mutually exclusive';
+  unlike $result->{ stdout }, qr/Done/,               'nothing was done';
 
-  ok !defined note_for_head( $repo ), 'and no note was written';
+  ok ! defined note_for_head( $repo ), 'and no note was written';
 
 };
 
@@ -107,13 +107,12 @@ subtest '--force' => sub {
 
 subtest '--quiet' => sub {
 
-  my $noisy = run_script( $repo, [ '--set' ] );
+  my $noisy = run_script( $repo, ['--set'] );
   my $quiet = run_script( $repo, [ '--set', '--quiet' ] );
 
   is $quiet->{ exit }, 0, '--quiet still exits 0';
 
-  cmp_ok length $quiet->{ stderr }, '<=', length $noisy->{ stderr },
-    '--quiet does not produce more diagnostics than a normal run';
+  cmp_ok length $quiet->{ stderr }, '<=', length $noisy->{ stderr }, '--quiet does not produce more diagnostics than a normal run';
 
   unlike $quiet->{ stdout }, qr/Done setting/, '[#47] --quiet silences the completion line too';
 
@@ -128,8 +127,7 @@ subtest 'the SELinux probe is silent' => sub {
 
   my $result = run_script( $repo, [ '--save', '--force', '--quiet' ] );
 
-  unlike $result->{ stderr }, qr/selinux/i,
-    '[#7] a host without the probe path is not reported on stderr';
+  unlike $result->{ stderr }, qr/selinux/i, '[#7] a host without the probe path is not reported on stderr';
 
   is $result->{ exit }, 0, 'the probe does not stop the run';
 
@@ -144,18 +142,17 @@ subtest '--create-on-missing' => sub {
 
   git_in( $repo, 'notes', '--ref', 'gitperms', 'remove', 'HEAD' );
 
-  ok !defined note_for_head( $repo ), 'there is no note to start with';
+  ok ! defined note_for_head( $repo ), 'there is no note to start with';
 
   my $plain = run_script( $repo, ['--set'] );
 
   is $plain->{ exit }, 0, '--set without the flag exits 0';
 
-  like $plain->{ stdout }, qr/does not have a note associated with it/,
-    '...and says the commit has no note';
+  like $plain->{ stdout }, qr/does not have a note associated with it/, '...and says the commit has no note';
 
   unlike $plain->{ stderr }, qr/error:/, '...without a raw git error';
 
-  ok !defined note_for_head( $repo ), '...and creates nothing';
+  ok ! defined note_for_head( $repo ), '...and creates nothing';
 
   my $created = run_script( $repo, [ '--set', '--create-on-missing' ] );
 

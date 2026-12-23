@@ -19,10 +19,8 @@ use lib 't/lib';
 use Test::More;
 
 use File::Spec ();
-use JSON::PP   ();
 
-use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo qw( capture_in git_available git_in write_file installed_repo note_modes );
 
 plan skip_all => 'git is not available'
   if ! git_available();
@@ -34,23 +32,6 @@ plan skip_all => 'git before 2.22 has no post-index-change hook'
   if $major < 2 || ( $major == 2 && $minor < 22 );
 
 my $OLD = 1_600_000_000;
-
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
-
-#-------------------------------------------------------------------------------
-
-sub installed_repo {
-
-  my $repo = new_repo();
-
-  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
-
-  die "setup failed (status $status): $out$err"
-    if $status != 0;
-
-  return $repo;
-
-}
 
 #-------------------------------------------------------------------------------
 # Write $name with $content and $mode, dated $OLD, and commit it.
@@ -95,28 +76,6 @@ sub mode_of {
 }
 
 #-------------------------------------------------------------------------------
-
-sub note_modes {
-
-  my ( $repo, $dir, $commit ) = @_;
-
-  my ( $out ) = git_in( $repo, '-C', $dir, 'notes', '--ref', 'gitperms', 'show', $commit );
-
-  my $note = eval { JSON::PP->new->decode( $out ) } || {};
-
-  my %mode;
-
-  for my $md ( values %$note ) {
-    for my $record ( values %$md ) {
-      $mode{ $_ } = $record->{ chmod } for @{ $record->{ name } };
-    }
-  }
-
-  return \%mode;
-
-} ## end sub note_modes
-
-#-------------------------------------------------------------------------------
 # Run a rebase in $dir and check that it finished, on a clean tree, with
 # `keep` at its recorded mode (0700) and mtime on disk, and at 0700 in HEAD's
 # note.
@@ -140,7 +99,7 @@ sub rebase_completes {
 
   is( ( stat File::Spec->catfile( $dir, 'keep' ) )[9], $OLD, 'and its recorded mtime' );
 
-  is note_modes( $repo, $dir, 'HEAD' )->{ keep }, '0700', q{HEAD's note records keep at 0700};
+  is +( note_modes( $repo, 'HEAD', $dir ) || {} )->{ keep }, '0700', q{HEAD's note records keep at 0700};
 
   return;
 
@@ -197,7 +156,7 @@ subtest 'autosquash: a first commit left in place, then a fixup to its file' => 
 
   is mode_of( $repo->{ root }, 'other' ), '0600', 'other is back at 0600';
 
-  is note_modes( $repo, $repo->{ root }, 'HEAD~1' )->{ keep }, '0700', 'and the fixed-up commit records keep at 0700 too';
+  is +( note_modes( $repo, 'HEAD~1' ) || {} )->{ keep }, '0700', 'and the fixed-up commit records keep at 0700 too';
 
 };
 
@@ -228,7 +187,7 @@ subtest 'an ordinary rebase onto a branch that has moved' => sub {
 
   is mode_of( $repo->{ root }, 'upstream' ), '0600', 'and so is the one that came from upstream';
 
-  is note_modes( $repo, $repo->{ root }, 'HEAD' )->{ upstream }, '0600', 'which the new commit records at 0600';
+  is +( note_modes( $repo ) || {} )->{ upstream }, '0600', 'which the new commit records at 0600';
 
 };
 

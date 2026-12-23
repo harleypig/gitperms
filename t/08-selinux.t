@@ -44,7 +44,7 @@ sub stub_restorecon {
 
   return $bin;
 
-}
+} ## end sub stub_restorecon
 
 # Run restor_ctx with a given PATH, collecting whatever it warned.
 sub restor_ctx_with {
@@ -83,7 +83,7 @@ sub enforcing_with {
 
   my ( @paths ) = @_;
 
-  no warnings 'once';  ## no critic ( TestingAndDebugging::ProhibitNoWarnings )
+  no warnings 'once'; ## no critic ( TestingAndDebugging::ProhibitNoWarnings )
   local @GitPerms::Script::SELINUX_ENFORCE = @paths;
 
   return $pkg->can( 'selinux_enforcing' )->();
@@ -100,17 +100,16 @@ subtest 'the enforcing state is read from the first path that opens' => sub {
 
   my $missing = File::Spec->catfile( $tmp, 'no-such-selinux' );
 
-  ok !enforcing_with( $missing ), 'a path that does not exist answers no';
-  ok !enforcing_with(),           'and so does having no path to try at all';
+  ok ! enforcing_with( $missing ), 'a path that does not exist answers no';
+  ok ! enforcing_with(),           'and so does having no path to try at all';
 
   ok enforcing_with( enforce_file( 'enforce-on', "1\n" ) ), 'a file holding 1 answers yes';
 
   # The reason chomping matters: "0\n" is a true string in perl, so an
   # SELinux system that was not enforcing would have read as one that was.
-  ok !enforcing_with( enforce_file( 'enforce-off', "0\n" ) ), 'a file holding 0 answers no';
+  ok ! enforcing_with( enforce_file( 'enforce-off', "0\n" ) ), 'a file holding 0 answers no';
 
-  ok enforcing_with( $missing, enforce_file( 'enforce-fallback', "1\n" ) ),
-    'a missing first path falls through to the second';
+  ok enforcing_with( $missing, enforce_file( 'enforce-fallback', "1\n" ) ), 'a missing first path falls through to the second';
 
 };
 
@@ -185,7 +184,8 @@ subtest 'a name holding glob characters reaches only its own file' => sub {
 
   my $flags = GLOB_BRACE | GLOB_NOCHECK | GLOB_QUOTE | GLOB_TILDE;
 
-  is_deeply [ map { [ bsd_glob( $_, $flags ) ] } @lines ], [ map { ["$top/$_"] } @names ], 'each line expands to the one file named';
+  is_deeply [ map { [ bsd_glob( $_, $flags ) ] } @lines ], [ map { ["$top/$_"] } @names ],
+    'each line expands to the one file named';
 
 };
 
@@ -203,8 +203,7 @@ subtest 'a restorecon that cannot be run is reported' => sub {
   $pkg->can( 't_set_topdir' )->( $tmp );
   $pkg->can( 't_set_quiet' )->( 1 );
 
-  like restor_ctx_with( $empty, 'plain' ), qr/Unable to execute restorecon/,
-    'the failure to start restorecon is warned about';
+  like restor_ctx_with( $empty, 'plain' ), qr/Unable to execute restorecon/, 'the failure to start restorecon is warned about';
 
 };
 
@@ -219,8 +218,7 @@ subtest 'a restorecon that fails is reported' => sub {
   $pkg->can( 't_set_topdir' )->( $tmp );
   $pkg->can( 't_set_quiet' )->( 1 );
 
-  like restor_ctx_with( $bin . ':' . $ENV{ PATH }, 'plain' ), qr/restorecon exited 3/,
-    'the non-zero exit status is warned about';
+  like restor_ctx_with( $bin . ':' . $ENV{ PATH }, 'plain' ), qr/restorecon exited 3/, 'the non-zero exit status is warned about';
 
 };
 

@@ -46,6 +46,10 @@ LOOP_MB=${TIER3_LOOP_MB:-64}
 
 # The half that needs only docker's default capabilities: root inside the
 # container, no --privileged.
+#
+# The only call to either half is the last line of this file, commented out
+# until tier 3 has tests, hence the SC2329 (never invoked) exceptions.
+# shellcheck disable=SC2329
 run_capable() {
 
   docker run --rm \
@@ -57,6 +61,7 @@ run_capable() {
 
 # The half that needs a real ext4 filesystem. Everything the attribute tests
 # touch lives on the loopback mount, never on overlayfs.
+# shellcheck disable=SC2329
 run_privileged() {
 
   docker run --rm --privileged \

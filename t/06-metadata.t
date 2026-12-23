@@ -19,7 +19,7 @@ use JSON::PP   ();
 use GitPerms::Test::Repo qw( git_available new_repo git_in write_file commit_all run_script note_for_head );
 
 plan skip_all => 'git is not available'
-  if !git_available();
+  if ! git_available();
 
 #-------------------------------------------------------------------------------
 # Collection, driven through the script so the real ls-tree parsing runs.
@@ -55,7 +55,7 @@ sub by_name {
 
   return \%by_name;
 
-}
+} ## end sub by_name
 
 #-------------------------------------------------------------------------------
 
@@ -63,7 +63,7 @@ subtest 'file types are classified' => sub {
 
   my $repo = new_repo();
 
-  write_file( $repo, 'regular', "content\n" );
+  write_file( $repo, 'regular',     "content\n" );
   write_file( $repo, 'adir/inside', "nested\n" );
 
   symlink 'regular', File::Spec->catfile( $repo->{ root }, 'alink' )
@@ -206,8 +206,7 @@ subtest 'the recorded atime is the moment gitperms ran, not the file\'s atime' =
 
   isnt $recorded->{ atime }, $wanted, 'the note does NOT hold the atime the file had';
 
-  cmp_ok $recorded->{ atime }, '>=', $started,
-    'it holds the time gitperms itself read the file';
+  cmp_ok $recorded->{ atime }, '>=', $started, 'it holds the time gitperms itself read the file';
 
   is $recorded->{ mtime }, 1_400_000_000, 'mtime is unaffected and recorded correctly';
 
@@ -245,8 +244,7 @@ subtest 'drift across the executable bit IS restored' => sub {
   my $result = run_script( $repo, ['--set'] );
   is $result->{ exit }, 0, '--set exits 0';
 
-  is sprintf( '%04o', ( stat $path )[2] & 07777 ), '0755',
-    'the executable bit is restored: a mode-only difference is not ignored';
+  is sprintf( '%04o', ( stat $path )[2] & 07777 ), '0755', 'the executable bit is restored: a mode-only difference is not ignored';
 
 };
 
@@ -276,8 +274,7 @@ subtest 'a staged mode-only change is restored too' => sub {
   my $result = run_script( $repo, ['--set'] );
   is $result->{ exit }, 0, '--set exits 0';
 
-  is sprintf( '%04o', ( stat $path )[2] & 07777 ), '0755',
-    'a staged mode-only change is restored as well';
+  is sprintf( '%04o', ( stat $path )[2] & 07777 ), '0755', 'a staged mode-only change is restored as well';
 
 };
 
@@ -353,8 +350,7 @@ subtest 'a tracked file that has been deleted is skipped, not fatal' => sub {
 
   # A deletion is reported by git as " D vanish", which the ignore list picks
   # up, so the file never reaches the "does not exist" branch.
-  unlike $result->{ stderr }, qr/vanish does not exist/,
-    'the ignore list catches the deletion before the existence check';
+  unlike $result->{ stderr }, qr/vanish does not exist/, 'the ignore list catches the deletion before the existence check';
 
   ok -e File::Spec->catfile( $repo->{ root }, 'keep' ), 'the surviving file is untouched';
 
@@ -377,8 +373,8 @@ subtest 'a file missing at save time is skipped' => sub {
 
   my $by_name = by_name( note_hash( $repo ) );
 
-  ok exists $by_name->{ present }, 'the readable file is recorded';
-  ok !exists $by_name->{ removed }, 'the missing file is not recorded';
+  ok exists $by_name->{ present },   'the readable file is recorded';
+  ok ! exists $by_name->{ removed }, 'the missing file is not recorded';
 
   # Again the ignore list, not the lstat failure, is what excludes it -- so
   # the "Problem getting stat" warning never appears for this case.
@@ -411,8 +407,7 @@ subtest 'a file that is unreadable but present still warns' => sub {
 
   is $result->{ exit }, 0, '--save still exits 0';
 
-  like $result->{ stderr }, qr{Problem getting stat on locked/inside},
-    'the unreadable path is named on stderr';
+  like $result->{ stderr }, qr{Problem getting stat on locked/inside}, 'the unreadable path is named on stderr';
 
 };
 
@@ -422,8 +417,7 @@ subtest 'hardlinked files are classified' => sub {
 
   write_file( $repo, 'original', "shared\n" );
 
-  link File::Spec->catfile( $repo->{ root }, 'original' ),
-    File::Spec->catfile( $repo->{ root }, 'hardlink' )
+  link File::Spec->catfile( $repo->{ root }, 'original' ), File::Spec->catfile( $repo->{ root }, 'hardlink' )
     or plan skip_all => "hardlinks unsupported: $!";
 
   commit_all( $repo, 'initial' );
@@ -436,7 +430,7 @@ subtest 'hardlinked files are classified' => sub {
   my ( $record ) = map { values %$_ } values %$note;
 
   is scalar @{ $record->{ name } }, 2, 'both names are recorded against the single inode';
-  is $record->{ nlink }, 2, 'nlink is recorded as 2';
+  is $record->{ nlink },            2, 'nlink is recorded as 2';
 
   is $record->{ type }, 'HL', 'the pair is classified as HL';
 
@@ -472,9 +466,9 @@ subtest 'a link count above one is not on its own a hardlink' => sub {
 
   my $record = by_name( note_hash( $repo ) )->{ tracked };
 
-  is $record->{ nlink }, 2, 'the link count is recorded as 2';
-  is scalar @{ $record->{ name } }, 1, 'only the tracked name is in the note';
-  is $record->{ type }, 'RF', 'one name and no sibling means an ordinary file';
+  is $record->{ nlink },            2,    'the link count is recorded as 2';
+  is scalar @{ $record->{ name } }, 1,    'only the tracked name is in the note';
+  is $record->{ type },             'RF', 'one name and no sibling means an ordinary file';
 
   chmod 0600, $path;
 
@@ -482,11 +476,9 @@ subtest 'a link count above one is not on its own a hardlink' => sub {
 
   is $result->{ exit }, 0, '--set exits 0';
 
-  unlike $result->{ stderr }, qr/No linked files/,
-    'the restore does not fall into its hardlink guard';
+  unlike $result->{ stderr }, qr/No linked files/, 'the restore does not fall into its hardlink guard';
 
-  is sprintf( '%04o', ( stat $path )[2] & 07777 ), '0640',
-    'and the mode is restored rather than skipped';
+  is sprintf( '%04o', ( stat $path )[2] & 07777 ), '0640', 'and the mode is restored rather than skipped';
 
 };
 

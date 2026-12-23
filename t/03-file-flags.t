@@ -19,7 +19,7 @@ use File::Temp qw( tempdir );
 use POSIX      ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo qw( capture run_with_timeout );
+use GitPerms::Test::Repo    qw( capture run_with_timeout );
 
 my $pkg = GitPerms::Test::Harness::load();
 
@@ -40,8 +40,7 @@ my $tmp = tempdir( 'gitperms-flags-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 # build and 0x80046601 / 0x40046602 on a 32-bit one.
 
 {
-  is $pkg->LONG_SIZE, $Config::Config{ longsize },
-    'LONG_SIZE matches the running perl\'s sizeof(long)';
+  is $pkg->LONG_SIZE, $Config::Config{ longsize }, 'LONG_SIZE matches the running perl\'s sizeof(long)';
 
   my $size = $pkg->LONG_SIZE;
 
@@ -53,15 +52,12 @@ my $tmp = tempdir( 'gitperms-flags-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 
   # Pin the two concrete values so a change to the derivation cannot quietly
   # produce a number that is merely self-consistent.
-  my %expected = (
-    8 => [ 0x80086601, 0x40086602 ],
-    4 => [ 0x80046601, 0x40046602 ],
-  );
+  my %expected = ( 8 => [ 0x80086601, 0x40086602 ], 4 => [ 0x80046601, 0x40046602 ], );
 
   SKIP: {
 
     skip "no reference values for a ${size}-byte long", 2
-      if !exists $expected{ $size };
+      if ! exists $expected{ $size };
 
     is sprintf( '0x%x', $pkg->FS_IOC_GETFLAGS ), sprintf( '0x%x', $expected{ $size }[0] ),
       "FS_IOC_GETFLAGS is the documented value for a ${size}-byte long";
@@ -94,12 +90,11 @@ my $tmp = tempdir( 'gitperms-flags-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
   my $union = 0;
   $union |= $flag{ $_ } for keys %flag;
 
-  is $pkg->FS_READONLY_FLAGS, $union, 'FS_READONLY_FLAGS is the union of those six bits';
+  is $pkg->FS_READONLY_FLAGS,                    $union,    'FS_READONLY_FLAGS is the union of those six bits';
   is sprintf( '0x%x', $pkg->FS_READONLY_FLAGS ), '0xc1d00', 'FS_READONLY_FLAGS is 0xC1D00';
 
   # The two halves of the save/restore split must not overlap or leave a gap.
-  is( ( $pkg->FS_READONLY_FLAGS & ~$pkg->FS_READONLY_FLAGS ) & 0xffffffff, 0,
-    'the mask and its complement are disjoint' );
+  is( ( $pkg->FS_READONLY_FLAGS & ~$pkg->FS_READONLY_FLAGS ) & 0xffffffff, 0, 'the mask and its complement are disjoint' );
 }
 
 #-------------------------------------------------------------------------------
@@ -120,12 +115,12 @@ my $set_file_flags = $pkg->can( 'set_file_flags' );
 my $supported = defined $get_file_flags->( $plain );
 
 diag 'FS_IOC_GETFLAGS is not supported here (overlayfs and older kernels\' tmpfs do not implement it)'
-  if !$supported;
+  if ! $supported;
 
 SKIP: {
 
   skip 'FS_IOC_GETFLAGS unsupported on this filesystem', 6
-    if !$supported;
+    if ! $supported;
 
   my $flags = $get_file_flags->( $plain );
 
@@ -140,33 +135,31 @@ SKIP: {
   # What the script actually stores in the note.
   my $stored = $flags & ~$pkg->FS_READONLY_FLAGS & 0xffffffff;
 
-  is( ( $stored & $pkg->FS_READONLY_FLAGS ), 0,
-    'the value stored in a note has every read-only bit cleared' );
+  is( ( $stored & $pkg->FS_READONLY_FLAGS ), 0, 'the value stored in a note has every read-only bit cleared' );
 
   SKIP: {
 
     my $lsattr = _find_in_path( 'lsattr' );
 
     skip 'lsattr is not installed', 1
-      if !defined $lsattr;
+      if ! defined $lsattr;
 
     my $reported = _lsattr_flags( $lsattr, $plain );
 
     skip 'lsattr could not read the file', 1
-      if !defined $reported;
+      if ! defined $reported;
 
     is $flags, $reported, 'get_file_flags agrees with lsattr';
 
   }
 
-}
+} ## end SKIP:
 
 #-------------------------------------------------------------------------------
 # Failure paths.
 
 {
-  is $get_file_flags->( File::Spec->catfile( $tmp, 'does-not-exist' ) ), undef,
-    'get_file_flags returns undef for a missing file';
+  is $get_file_flags->( File::Spec->catfile( $tmp, 'does-not-exist' ) ), undef, 'get_file_flags returns undef for a missing file';
 
   is $set_file_flags->( File::Spec->catfile( $tmp, 'does-not-exist' ), 0 ), undef,
     'set_file_flags returns undef for a missing file';
@@ -180,11 +173,11 @@ SKIP: {
   SKIP: {
 
     skip 'mkfifo is unavailable here', 1
-      if !eval { POSIX::mkfifo( $fifo, 0600 ) or die; 1 };
+      if ! eval { POSIX::mkfifo( $fifo, 0600 ) or die; 1 };
 
     my ( $timed_out ) = run_with_timeout( 15, sub { $get_file_flags->( $fifo ); return } );
 
-    ok !$timed_out, 'get_file_flags on a reader-less fifo returns instead of blocking';
+    ok ! $timed_out, 'get_file_flags on a reader-less fifo returns instead of blocking';
 
   }
 }
@@ -198,7 +191,7 @@ SKIP: {
 SKIP: {
 
   skip 'FS_IOC_GETFLAGS unsupported on this filesystem', 5
-    if !$supported;
+    if ! $supported;
 
   my $target = File::Spec->catfile( $tmp, 'settable' );
 
@@ -212,7 +205,7 @@ SKIP: {
   my $nodump = 0x00000040;
 
   skip 'FS_IOC_SETFLAGS is not supported here', 5
-    if !defined $set_file_flags->( $target, $before | $nodump );
+    if ! defined $set_file_flags->( $target, $before | $nodump );
 
   my $after = $get_file_flags->( $target );
 
@@ -228,7 +221,7 @@ SKIP: {
   SKIP: {
 
     skip 'this file carries no read-only flags to preserve', 2
-      if !$readonly_before;
+      if ! $readonly_before;
 
     # Restore exactly what get_metadata_from_system would have stored: the
     # current flags with the read-only bits stripped out.
@@ -236,8 +229,8 @@ SKIP: {
 
     ok defined $set_file_flags->( $target, $snapshot ), 'restoring a stripped snapshot succeeds';
 
-    is( ( $get_file_flags->( $target ) & $pkg->FS_READONLY_FLAGS ), $readonly_before,
-      'read-only flags are preserved, not cleared, by the restore' );
+    is( ( $get_file_flags->( $target ) & $pkg->FS_READONLY_FLAGS ),
+      $readonly_before, 'read-only flags are preserved, not cleared, by the restore' );
 
   }
 
@@ -246,7 +239,7 @@ SKIP: {
 
   is( ( $get_file_flags->( $target ) & $nodump ), 0, 'the bit can be cleared again' );
 
-}
+} ## end SKIP:
 
 #-------------------------------------------------------------------------------
 
@@ -274,12 +267,28 @@ sub _lsattr_flags {
   my ( $lsattr, $file ) = @_;
 
   my %bit = (
-    s => 0x00000001, u => 0x00000002, c => 0x00000004, S => 0x00000008,
-    i => 0x00000010, a => 0x00000020, d => 0x00000040, A => 0x00000080,
-    E => 0x00000800, I => 0x00001000, j => 0x00004000, t => 0x00008000,
-    D => 0x00010000, T => 0x00020000, h => 0x00040000, e => 0x00080000,
-    V => 0x00100000, C => 0x00800000, x => 0x02000000, N => 0x10000000,
-    P => 0x20000000, F => 0x40000000,
+    s => 0x00000001,
+    u => 0x00000002,
+    c => 0x00000004,
+    S => 0x00000008,
+    i => 0x00000010,
+    a => 0x00000020,
+    d => 0x00000040,
+    A => 0x00000080,
+    E => 0x00000800,
+    I => 0x00001000,
+    j => 0x00004000,
+    t => 0x00008000,
+    D => 0x00010000,
+    T => 0x00020000,
+    h => 0x00040000,
+    e => 0x00080000,
+    V => 0x00100000,
+    C => 0x00800000,
+    x => 0x02000000,
+    N => 0x10000000,
+    P => 0x20000000,
+    F => 0x40000000,
   );
 
   my ( $out, undef, $status ) = capture( $lsattr, '-d', '--', $file );
@@ -295,7 +304,7 @@ sub _lsattr_flags {
 
     next if $letter eq '-';
 
-    return if !exists $bit{ $letter };  # an unknown letter would give a wrong answer
+    return if ! exists $bit{ $letter };  # an unknown letter would give a wrong answer
 
     $flags |= $bit{ $letter };
 
@@ -303,6 +312,6 @@ sub _lsattr_flags {
 
   return $flags;
 
-}
+} ## end sub _lsattr_flags
 
 done_testing();

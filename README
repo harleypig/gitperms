@@ -143,11 +143,12 @@ When a commit's note cannot be used, `--set` refuses all of it, changes no
 file and exits 1: a note that is not gitperms JSON, one over the size
 limit, or one that fails the checks in "Trusting the notes". The
 `post-checkout` and `post-merge` hooks print the same refusal but exit 0,
-because by then the checkout or merge has already happened. So
-`git checkout`, `git merge` and `git pull` still report success: read their
-output to learn that no metadata was restored. A commit with no note at all
-gets a message too, and neither the hooks nor `--set` treat it as a failure.
-Hooks installed from `v0.1.0` make `git checkout` exit 1 on a refusal; see
+because by then the checkout or merge has already happened. `git checkout`,
+`git merge` and `git pull` therefore still report success, so read their
+output to see whether the metadata was restored. A commit with no note at
+all also gets a message, but neither the hooks nor `--set` treats a missing
+note as a failure. Hooks installed by `v0.1.0` or earlier still make
+`git checkout` fail when the note cannot be used; to replace them, see
 "Updating an earlier install".
 
 Trusting the notes

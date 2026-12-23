@@ -2,8 +2,8 @@
 
 "$(git rev-parse --git-common-dir)/hooks/handle_metadata" --set --quiet
 
-# 1 is --set refusing HEAD's note, which it has already said on stderr. The
-# branch has switched by now, and git checkout exits with this hook's status,
-# so a refusal must not read as a failed checkout. Any other failure, such as
-# a missing handle_metadata, still does.
+# Exit status 1 means --set refused HEAD's note and has already said so on
+# stderr. The branch has switched by now, and git checkout exits with this
+# hook's status, so a refusal must not read as a failed checkout. Any other
+# failure, such as a missing handle_metadata, still fails the hook.
 [ $? -le 1 ]

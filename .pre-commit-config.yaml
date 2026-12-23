@@ -10,9 +10,9 @@
 #   separate fix config, which this repository does not have yet.
 # - perltidy: ten of the test files do not match .perltidyrc, so the hook
 #   would fail on its first run. Adding it means reformatting those files in
-#   the same change (issue 10).
+#   the same change (issue 47).
 # - shellcheck: info-level notes remain on run-tests and the tier runners;
-#   adding the hook means settling them in the same change (issue 10).
+#   adding the hook means settling them in the same change (issue 47).
 # - check-shebang-scripts-are-executable: the test files under t/ carry a
 #   `#!/usr/bin/env perl` line but are run through `prove`, not executed,
 #   and are committed without the executable bit. Whether they should be

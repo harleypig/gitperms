@@ -15,22 +15,24 @@ each part says which.
 
 `./run-tests 1`, `./t/perlcritic.sh`, the dependency guard, the complexity
 run, the pre-commit hooks and `.github/rulesets/check-live.sh` were run on
-2026-12-23 against `master` at 2f7cb48, and passed unless the entry says
+2026-12-23 against `master` at c47fcfc, and passed unless the entry says
 otherwise. The `workflow-lint` workflow was not run by hand; its latest run on
 `master`, read on 2026-12-23, passed.
 
 ## The checks that are never skipped
 
-Together these take about a minute, so no hurry justifies dropping them:
+Together these take a little over a minute, so no hurry justifies dropping
+them:
 
 ```sh
-./run-tests 1          # tier 1: the whole host suite, most of the minute
+./run-tests 1          # tier 1: the whole host suite, most of that time
 ./t/perlcritic.sh      # perlcritic, differential against the baseline
 ```
 
-Across the 32 successful CI runs of 2026-12-23, tier 1's step took 30 to 72
-seconds, with a median of 46. To measure it again, read the step's start and
-end times from a run with `gh run view <id> --json jobs`.
+Across the 38 successful CI runs of 2026-12-23, tier 1's step took 30 to 73
+seconds, with a median of about 50. The time grew with the suite during that
+day: the last five of those runs took 69 to 73. To measure it again, read the
+step's start and end times from a run with `gh run view <id> --json jobs`.
 
 `t/perlcritic.sh` needs `perlcritic` on `PATH`, or `PERLCRITIC` naming a
 wrapper. CI's wrapper runs the digest-pinned `perl-tools` image; running the
@@ -38,8 +40,9 @@ script through that same image locally gives the same result as CI.
 
 `.pre-commit-config.yaml` holds check-only hooks: `no-commit-to-branch` for
 `master`, merge-conflict, large-file, case-conflict, symlink, shebang,
-line-ending, YAML, JSON and Markdown checks, private-key detection, and a
-gitleaks scan. They run in two places:
+line-ending, YAML, JSON and Markdown checks, perltidy, shellcheck,
+private-key detection, and a gitleaks scan. The Markdown, perltidy,
+shellcheck and gitleaks hooks need Docker. They all run in two places:
 
 - **On every commit**, over the files it changes, in a clone where
   `pre-commit install` has run. The gitleaks hook always scans the whole
@@ -60,18 +63,25 @@ pre-commit run --all-files
 
 ## Dimensions
 
-### 1. Format — Planned (Perl), Missing (shell)
+### 1. Format — Active (Perl), Missing (shell)
 
-- **Perl: Planned, [#47][i47].** `.perltidyrc` is the profile and nothing
-  runs it. Run by hand on 2026-12-22, perltidy v20250912 reports changes to
-  `t/00-compile.t` through `t/09-setup-hooks.t` and to both modules under
-  `t/lib/`. A perltidy hook therefore has to land in the same change as a
-  reformat, or it fails on its first run.
+- **Perl: Active.** The `perltidy` pre-commit hook compares every Perl file
+  with what perltidy makes of it under `.perltidyrc`, and prints the
+  difference:
+
+  ```sh
+  pre-commit run perltidy --all-files
+  ```
+
+  It changes nothing. It runs perltidy from the `perl-tools` image that the
+  perlcritic job uses, so a new image can bring a new perltidy that formats
+  some files differently. The files are then reformatted in the change that
+  updates the image.
 - **Shell: Missing.** `setup`, the hooks, `run-tests` and the scripts under
   `t/` are POSIX shell, and no formatter has been chosen or declined for
   them.
 
-### 2. Lint — Active (Perl, workflows, Markdown), Planned (shell)
+### 2. Lint — Active
 
 - **Perl: Active.** `./t/perlcritic.sh`, and the CI job `perlcritic`.
   Output on this run: `perlcritic: severity 4, 1 known violation(s), none
@@ -87,12 +97,13 @@ pre-commit run --all-files
   pre-commit run markdownlint-docker --all-files
   ```
 
-- **Shell: Planned, [#47][i47].** That issue tracks adding a shellcheck
-  hook. Run by hand on 2026-12-22, shellcheck v0.11.0 finds `setup`, the
-  git hooks and `t/perlcritic.sh` clean, and reports info-level notes on
-  `run-tests` and the tier 2 and tier 3 runners. Those are settled in the
-  change that adds the hook; *Deferred work* in
-  [`WORKFLOW.md`][workflow] lists them.
+- **Shell: Active.** The `shellcheck` pre-commit hook checks `setup`, the
+  git hooks and every other shell script, and fails on any finding,
+  info-level notes included:
+
+  ```sh
+  pre-commit run shellcheck --all-files
+  ```
 
 ### 3. Type-check — N/A
 
@@ -125,7 +136,8 @@ whether to gate them.
   three. For the images, each is named in a one-line Dockerfile under
   `.github/`, where Dependabot can read it. The hooks in
   `.pre-commit-config.yaml` are pinned by tag, and `pre-commit autoupdate`
-  refreshes all of them but gitleaks, whose image tag is edited by hand.
+  refreshes them, with two exceptions: the gitleaks image tag is edited by
+  hand, and perltidy runs the digest-pinned `perl-tools` image.
 - **Known-vulnerable actions: Active.** Dependabot raises no alert for an
   action pinned to a commit, so zizmor's online audit in `workflow-lint` is
   what reports one. It runs weekly as well as on change, because an advisory
@@ -277,5 +289,4 @@ its reason in the file's header; an entry without one is a defect.
 [conv]: CONVENTIONS.md
 [workflow]: WORKFLOW.md
 [i32]: https://github.com/harleypig/gitperms/issues/32
-[i47]: https://github.com/harleypig/gitperms/issues/47
 [i66]: https://github.com/harleypig/gitperms/issues/66

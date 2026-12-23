@@ -39,6 +39,11 @@ result by exit status: 0 pass, 77 skip, anything else fail. So a contributor
 with nothing but Perl still gets a useful result, and the summary says which
 tiers did not run and why.
 
+**One tier 1 file needs more than Perl and git.** `t/24-check-live.t` tests
+`.github/rulesets/check-live.sh`, the comparison of the ruleset records with
+the live rulesets, against a stand-in for `gh`, so it needs no network and no
+token. The script needs `jq`, and the file skips where `jq` is missing.
+
 **Where each tier stands today.** Tier 1 is the suite, and CI runs it as the
 `tier1` job. Tiers 2 and 3 are scaffolds: the container plumbing is written,
 no tests exist, and each runner exits 77 after printing what it would do. No

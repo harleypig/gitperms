@@ -4,24 +4,13 @@
 # `pre-commit` job, and on demand with `pre-commit run --all-files`.
 #
 # Deliberately absent, so a reader can tell a decision from an oversight:
+# trailing-whitespace and end-of-file-fixer can only fix (they rewrite the
+# file), so they do not belong in a check-only config. They would go in a
+# separate fix config, which is not worth having until a hook that rewrites
+# files is adopted; .claude/WORKFLOW.md *Deferred work* has the reason.
 #
-# - trailing-whitespace and end-of-file-fixer can only fix (they rewrite the
-#   file), so they do not belong in a check-only config. They would go in a
-#   separate fix config, which is not worth having until another
-#   file-rewriting hook is adopted; .claude/WORKFLOW.md *Deferred work* has
-#   the reason.
-# - perltidy: several test files and modules under t/lib/ do not match
-#   .perltidyrc, so the hook would fail on its first run. Adding it means
-#   reformatting those files in the same change (issue 47).
-# - shellcheck: info-level notes remain on run-tests and the tier runners;
-#   adding the hook means settling them in the same change (issue 47).
-# - check-shebang-scripts-are-executable: the test files under t/ carry a
-#   `#!/usr/bin/env perl` line but are run through `prove`, not executed,
-#   and are committed without the executable bit. Whether they should be
-#   executable or lose the shebang is for the test files' owner to decide,
-#   not this config.
-#
-# Refresh the revs with `pre-commit autoupdate` when drift is suspected.
+# Refresh the revs with `pre-commit autoupdate` when drift is suspected. It
+# does not reach the local hooks at the end, whose images are pinned apart.
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -45,7 +34,11 @@ repos:
       # post-merge is a symlink to post-checkout; this catches it being left
       # dangling by a rename.
       - id: check-symlinks
+      # The pair keeps the shebang and the executable bit in step, each
+      # direction refused by one of them. The second reads the mode from git's
+      # index, so `git add` a chmod before running it again.
       - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
       # --fix=no turns the fixer into a check.
       - id: mixed-line-ending
         args: [--fix=no]
@@ -60,8 +53,49 @@ repos:
     hooks:
       - id: markdownlint-docker
 
+  # Runs the official shellcheck image of the same version as the rev, at
+  # shellcheck's default severity, so an info-level note fails the hook too.
+  # A deliberate construct takes a `# shellcheck disable=` with its reason.
+  - repo: https://github.com/koalaman/shellcheck-precommit
+    rev: v0.12.0
+    hooks:
+      - id: shellcheck
+
   - repo: local
     hooks:
+      # Compares each file with perltidy's output and prints the difference;
+      # the files are mounted read-only. perltidy's own --assert-tidy says
+      # only that a file is untidy, and leaves an .ERR file beside it.
+      #
+      # `language: system`, not docker_image, so the image reference stays in
+      # its one home, .github/perl-tools/Dockerfile, where Dependabot bumps
+      # it: the perlcritic CI job reads the same line. A docker_image entry
+      # would need a second copy of the tag and digest here. `entry` is the
+      # host's half; `args` is the program it hands to the container's shell.
+      #
+      # To fix a file, run perltidy -b on it with the same image: a different
+      # perltidy version can format the same source differently.
+      - id: perltidy
+        name: perltidy (check only, against .perltidyrc)
+        language: system
+        types: [perl]
+        require_serial: true
+        entry: >-
+          sh -c '
+          image=$(sed -n "s/^FROM[[:space:]]\{1,\}//p" .github/perl-tools/Dockerfile);
+          test -n "$image" || { echo "no FROM line in .github/perl-tools/Dockerfile" >&2; exit 1; };
+          exec docker run --rm --network none --volume "$PWD:/mnt:ro" --workdir /mnt
+          --entrypoint sh "$image" -c "$@"' perltidy
+        args:
+          - |
+            status=0
+            for file; do
+              perltidy -pro=.perltidyrc -st -se "$file" > /tmp/tidied || status=1
+              diff -u --label "$file" --label "$file (tidied)" "$file" /tmp/tidied || status=1
+            done
+            exit "$status"
+          - perltidy
+
       # gitleaks scans the files on disk (`dir`), not the staged diff: inside
       # a linked worktree the git directory sits outside the mounted tree, so
       # the stock git-index scan finds no repository and passes having read

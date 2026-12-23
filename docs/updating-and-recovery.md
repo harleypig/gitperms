@@ -29,13 +29,14 @@ that differs or is missing, and nothing when the install matches the clone:
 
 ```sh
 hooks=$(git rev-parse --git-path hooks)
-for f in post-commit post-checkout post-merge post-rewrite; do
+for f in post-commit post-checkout post-merge post-rewrite \
+   post-index-change; do
   cmp /path/to/gitperms/$f "$hooks"/$f
 done
 cmp /path/to/gitperms/handle_metadata .git/hooks/handle_metadata
 ```
 
-If it prints anything, update. Four differences matter most:
+If it prints anything, update. Five differences matter most:
 
 - **Hooks from `v0.1.0` or earlier** make `git checkout` exit with a failure
   when a commit's note cannot be used, although the branch has switched. Newer
@@ -51,24 +52,29 @@ If it prints anything, update. Four differences matter most:
   its mode stops you reading it, loses a mode you set at a rebase's `edit`
   stop if a later fixup rewrites the file, and writes no notes for the commits
   that `git rebase --apply` makes. Newer versions handle all three.
+- **A missing `post-index-change` hook**, as in every install from `v0.1.1` or
+  earlier, can make a rebase [stop on a clean tree][stops].
 
-Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
+Copy in all five hooks (`post-merge` is a link to `post-checkout`) and the
 tool. The hooks go in the directory git runs hooks from, which is `.git/hooks`
 unless `core.hooksPath` is set; `handle_metadata` always goes in `.git/hooks`.
 
 **If you added gitperms to hooks of your own, do not run the first `cp` or the
 `ln`, which replace them.** Copy the changed gitperms lines into your hooks
 instead. The comparison above always lists those hooks, so read them against
-the clone's.
+the clone's. Check for a `post-index-change` hook of your own too: `setup` in
+`v0.1.1` and earlier did not look for one.
 
 ```sh
 hooks=$(git rev-parse --git-path hooks)
 cp /path/to/gitperms/post-commit /path/to/gitperms/post-checkout \
-   /path/to/gitperms/post-rewrite "$hooks"/
+   /path/to/gitperms/post-rewrite /path/to/gitperms/post-index-change \
+   "$hooks"/
 ln -sf post-checkout "$hooks"/post-merge
 cp /path/to/gitperms/handle_metadata .git/hooks/
 chmod 0755 "$hooks"/post-commit "$hooks"/post-checkout \
-   "$hooks"/post-rewrite .git/hooks/handle_metadata
+   "$hooks"/post-rewrite "$hooks"/post-index-change \
+   .git/hooks/handle_metadata
 ```
 
 Run the comparison again; it should print nothing, except for any hooks you
@@ -202,4 +208,5 @@ git push
 [installing]: installing.md
 [privileged]: trusting-notes.md#the-privileged-fields
 [refused]: #when-push-or-fetch-refuses-the-notes
+[stops]: rewriting-history.md#when-git-takes-a-restored-file-for-an-edited-one
 [using]: using.md

@@ -77,18 +77,29 @@ The restore does not cover a file that `--autostash` set aside. It comes back
 at git's default mode, and `--set` skips it while its changes are uncommitted.
 Set its mode back by hand before you commit it.
 
-## Known problem: a rebase stops on a clean tree
+## When git takes a restored file for an edited one
 
-A rebase can stop with "Your local changes to the following files would be
-overwritten by merge" although `git status` shows nothing to commit. It
-happens when the rebase leaves its first commits as they are and then applies
-a fixup to a file one of them changed: for example,
-`git rebase -i --autosquash HEAD~3` with a fixup for the oldest of the three.
-Refresh git's index and carry on:
+Restoring a file changes its times or mode, and git can then take it for a
+file you edited, although `git status` shows nothing to commit.
+
+**During a rebase**, the `post-index-change` hook prevents this. Without the
+hook, a rebase can stop with "Your local changes to the following files would
+be overwritten by merge" when it replays a commit that changes a restored
+file. That still happens in an install that lacks the hook (see [Updating an
+earlier install][updating]) and with git older than 2.22, which does not run
+it. Refresh git's index and carry on:
 
 ```sh
 git update-index --refresh
 git rebase --continue
+```
+
+**`git reset --keep` straight after a checkout** can fail with "Entry
+'app.conf' not uptodate. Cannot merge.", naming one of your files. The hook
+does not cover this. Refresh the index, then run the reset again:
+
+```sh
+git update-index --refresh
 ```
 
 ## Cherry-pick

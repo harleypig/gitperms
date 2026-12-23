@@ -284,12 +284,15 @@ SKIP: {
 
   subtest 'set_note without --force over an existing note' => sub {
 
+    # --create-on-missing above left a note, which would refuse the first one.
+    git_in( $repo, 'notes', '--ref', 'gitperms', 'remove', 'HEAD' );
+
     $pkg->can( 't_set_metadata' )->( { sha => { 1 => { name => ['plain'] } } } );
     $pkg->can( 't_set_force' )->( undef );
     $pkg->can( 'set_note' )->();
 
     my $first = note_for_head( $repo );
-    ok defined $first, 'first note written';
+    is_deeply $decoder->decode( $first // '{}' ), { sha => { 1 => { name => ['plain'] } } }, 'first note written';
 
     $pkg->can( 't_set_metadata' )->( { sha => { 2 => { name => ['other'] } } } );
 

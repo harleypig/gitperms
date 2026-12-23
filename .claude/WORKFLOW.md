@@ -209,9 +209,9 @@ means the same as that line.
 
 ## Deferred work — decided, tracked, not forgotten
 
-Each row is a deliberate deferral: the decision and its precondition are
-recorded here. Where a row names an issue, that issue carries the full
-reasoning and the acceptance criteria.
+Each row is a deliberate deferral, with its decision and precondition
+recorded here. A row that names an issue leaves the full reasoning and the
+acceptance criteria to that issue.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|

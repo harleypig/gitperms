@@ -6,11 +6,13 @@
 # Deliberately absent, so a reader can tell a decision from an oversight:
 # trailing-whitespace and end-of-file-fixer can only fix (they rewrite the
 # file), so they do not belong in a check-only config. They would go in a
-# separate fix config, which is not worth having until a hook that rewrites
-# files is adopted; .claude/WORKFLOW.md *Deferred work* has the reason.
+# separate fix config, which is not worth having until another hook that
+# rewrites files is adopted; .claude/WORKFLOW.md *Deferred work* has the
+# reason.
 #
 # Refresh the revs with `pre-commit autoupdate` when drift is suspected. It
-# does not reach the local hooks at the end, whose images are pinned apart.
+# does not update the local hooks at the end: gitleaks' image is pinned in its
+# `entry`, and perltidy's in .github/perl-tools/Dockerfile.
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -34,9 +36,11 @@ repos:
       # post-merge is a symlink to post-checkout; this catches it being left
       # dangling by a rename.
       - id: check-symlinks
-      # The pair keeps the shebang and the executable bit in step, each
-      # direction refused by one of them. The second reads the mode from git's
-      # index, so `git add` a chmod before running it again.
+      # These two keep the shebang and the executable bit in step: the first
+      # refuses an executable file with no shebang, the second a shebang
+      # script that is not executable. The second reads the mode from git's
+      # index, so after a chmod, `git add` the file before running the hook
+      # again.
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       # --fix=no turns the fixer into a check.
@@ -55,7 +59,8 @@ repos:
 
   # Runs the official shellcheck image of the same version as the rev, at
   # shellcheck's default severity, so an info-level note fails the hook too.
-  # A deliberate construct takes a `# shellcheck disable=` with its reason.
+  # Code that is flagged but deliberate takes a `# shellcheck disable=` with
+  # its reason.
   - repo: https://github.com/koalaman/shellcheck-precommit
     rev: v0.12.0
     hooks:

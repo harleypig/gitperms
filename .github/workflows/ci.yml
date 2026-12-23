@@ -111,8 +111,8 @@ jobs:
     # hash-pinned requirements changes only by an edit here. The newer
     # ubuntu-26.04 label is unknown to actionlint 1.7.12.
     runs-on: ubuntu-24.04
-    # The first run took 16 s (2026-12-22); the rest of the limit is room for
-    # a slow registry.
+    # 41 s on 2026-12-23, in the first run to pull the perltidy and shellcheck
+    # images; the rest of the limit is room for a slow registry.
     timeout-minutes: 5
 
     steps:

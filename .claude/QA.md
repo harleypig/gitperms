@@ -14,10 +14,12 @@ build it). A dimension listing more than one status has parts that differ, and
 each part says which.
 
 `./run-tests 1`, `./t/perlcritic.sh`, the dependency guard, the complexity
-run, the pre-commit hooks and `.github/rulesets/check-live.sh` were run on
-2026-12-23 against `master` at c47fcfc, and passed unless the entry says
-otherwise. The `workflow-lint` workflow was not run by hand; its latest run on
-`master`, read on 2026-12-23, passed.
+run and `.github/rulesets/check-live.sh` were run on 2026-12-23 against
+`master` at c47fcfc, and passed unless the entry says otherwise. The
+pre-commit hooks were run the same day over that tree plus the change that
+added the perltidy and shellcheck hooks, and passed. The `workflow-lint`
+workflow was not run by hand; its latest run on `master`, read on 2026-12-23,
+passed.
 
 ## The checks that are never skipped
 
@@ -30,9 +32,10 @@ them:
 ```
 
 Across the 38 successful CI runs of 2026-12-23, tier 1's step took 30 to 73
-seconds, with a median of about 50. The time grew with the suite during that
-day: the last five of those runs took 69 to 73. To measure it again, read the
-step's start and end times from a run with `gh run view <id> --json jobs`.
+seconds, with a median of about 50. The time grows with the suite, so the
+latest runs are the best guide: the last five of those took 69 to 73. To
+measure it again, read the step's start and end times from a run with
+`gh run view <id> --json jobs`.
 
 `t/perlcritic.sh` needs `perlcritic` on `PATH`, or `PERLCRITIC` naming a
 wrapper. CI's wrapper runs the digest-pinned `perl-tools` image; running the
@@ -42,7 +45,8 @@ script through that same image locally gives the same result as CI.
 `master`, merge-conflict, large-file, case-conflict, symlink, shebang,
 line-ending, YAML, JSON and Markdown checks, perltidy, shellcheck,
 private-key detection, and a gitleaks scan. The Markdown, perltidy,
-shellcheck and gitleaks hooks need Docker. They all run in two places:
+shellcheck and gitleaks hooks need Docker. The hooks in the file run in two
+places:
 
 - **On every commit**, over the files it changes, in a clone where
   `pre-commit install` has run. The gitleaks hook always scans the whole
@@ -75,8 +79,8 @@ pre-commit run --all-files
 
   It changes nothing. It runs perltidy from the `perl-tools` image that the
   perlcritic job uses, so a new image can bring a new perltidy that formats
-  some files differently. The files are then reformatted in the change that
-  updates the image.
+  some files differently. When that happens, reformat those files in the
+  change that updates the image.
 - **Shell: Missing.** `setup`, the hooks, `run-tests` and the scripts under
   `t/` are POSIX shell, and no formatter has been chosen or declined for
   them.
@@ -137,7 +141,8 @@ whether to gate them.
   `.github/`, where Dependabot can read it. The hooks in
   `.pre-commit-config.yaml` are pinned by tag, and `pre-commit autoupdate`
   refreshes them, with two exceptions: the gitleaks image tag is edited by
-  hand, and perltidy runs the digest-pinned `perl-tools` image.
+  hand, and perltidy runs the digest-pinned `perl-tools` image, which
+  Dependabot updates.
 - **Known-vulnerable actions: Active.** Dependabot raises no alert for an
   action pinned to a commit, so zizmor's online audit in `workflow-lint` is
   what reports one. It runs weekly as well as on change, because an advisory

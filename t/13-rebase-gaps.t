@@ -3,7 +3,8 @@
 # The interactive-rebase cases the post-rewrite merge of t/12 does not reach,
 # run for real through the installed hooks (#37): a commit reordered behind a
 # fixup, a permission changed at an `edit` stop, and the case that keeps the
-# fix for the first two from overwriting a commit's own change.
+# fix for the first two from overwriting a commit's own change. Then
+# `git rebase --apply`, which commits without running post-commit.
 
 ## no critic qw( ValuesAndExpressions::ProhibitLeadingZeros Lax::ProhibitLeadingZeros::ExceptChmod )
 
@@ -298,6 +299,231 @@ subtest 'an amend at a fast-forwarded edit stop keeps the modes nobody changed' 
     is $modes->{ g }, '0700', "and g at its original 0700";
 
   }
+};
+
+#-------------------------------------------------------------------------------
+# `git rebase --apply` runs no post-commit hook, so the rebased commits come to
+# post-rewrite with no note at all.
+
+sub rebase_apply {
+
+  my ( $repo, @args ) = @_;
+
+  return capture_in( $repo->{ root }, { %{ $repo->{ env } }, GIT_EDITOR => 'true' }, qw( git rebase --quiet ), @args );
+
+}
+
+sub file_mode {
+
+  my ( $repo, $name ) = @_;
+
+  return sprintf '%04o', ( stat File::Spec->catfile( $repo->{ root }, $name ) )[2] & 07777;
+
+}
+
+subtest 'rebase --apply: a mode no checkout gives is kept, and the target brings its own' => sub {
+
+  my $repo = installed_repo();
+
+  write_file( $repo, 'base', "base\n" );
+  commit_all( $repo, 'base' );
+
+  git_in( $repo, 'branch', 'side' );
+
+  chmod 0600, write_file( $repo, 'second', "second\n" );
+  write_file( $repo, 'base', "base, changed upstream\n" );
+  chmod 0640, File::Spec->catfile( $repo->{ root }, 'base' );
+  commit_all( $repo, 'second' );
+
+  git_in( $repo, 'checkout', '--quiet', 'side' );
+
+  chmod 0700, write_file( $repo, 'sidefile', "side\n" );
+  commit_all( $repo, 'side' );
+
+  write_file( $repo, 'later', "later\n" );
+  commit_all( $repo, 'later' );
+
+  my ( $out, $err, $status ) = rebase_apply( $repo, qw( --apply master ) );
+
+  is $status >> 8, 0,   'the rebase succeeded';
+  is "$out$err",   q{}, 'and nothing is said';
+
+  is_deeply note_modes( $repo, 'HEAD~1' ) || {}, { base => '0640', second => '0600', sidefile => '0700' },
+    'the first commit takes its own file from its old note and the rest from the commit it now follows';
+
+  is_deeply note_modes( $repo, 'HEAD' ) || {}, { base => '0640', second => '0600', sidefile => '0700', later => '0644' },
+    'and so does the next';
+
+  is file_mode( $repo, 'sidefile' ), '0700', 'sidefile is back at 0700 on disk';
+  is file_mode( $repo, 'second' ),   '0600', 'and second at 0600';
+
+};
+
+#-------------------------------------------------------------------------------
+
+subtest 'rebase --apply: each commit keeps the mode change it made' => sub {
+
+  my $repo = forked_history();
+
+  my $f = write_file( $repo, 'f', "f\n" );
+
+  chmod 0600, $f;
+  commit_all( $repo, 'add f' );
+
+  # git records this one, as 100644 -> 100755 ...
+  chmod 0700, $f;
+  commit_all( $repo, 'f to 0700' );
+
+  # ... and cannot see this one.
+  chmod 0750, $f;
+  write_file( $repo, 'g', "g\n" );
+  commit_all( $repo, 'add g, f to 0750' );
+
+  my ( undef, $err, $status ) = rebase_apply( $repo, qw( --apply master ) );
+
+  is $status >> 8, 0, 'the rebase succeeded'
+    or diag $err;
+
+  is +( note_modes( $repo, 'HEAD~2' ) || {} )->{ f }, '0600', 'the first commit records 0600';
+  is +( note_modes( $repo, 'HEAD~1' ) || {} )->{ f }, '0700', 'the second its 0700';
+  is +( note_modes( $repo, 'HEAD' )   || {} )->{ f }, '0750', 'and the third its 0750';
+
+  is file_mode( $repo, 'f' ), '0750', 'which is what is on disk';
+
+};
+
+#-------------------------------------------------------------------------------
+# A file both sides edited is a new file: no note describes it.
+
+subtest 'rebase --apply: a file merged from both sides gets no made-up record' => sub {
+
+  my $repo = installed_repo();
+
+  my $text = join q{}, map { "line $_\n" } 1 .. 20;
+
+  chmod 0600, write_file( $repo, 'both', $text );
+  commit_all( $repo, 'base' );
+
+  git_in( $repo, 'branch', 'side' );
+
+  write_file( $repo, 'both', "top\n$text" );
+  commit_all( $repo, 'top' );
+
+  git_in( $repo, 'checkout', '--quiet', 'side' );
+
+  write_file( $repo, 'both', "${text}bottom\n" );
+  chmod 0700, write_file( $repo, 'sidefile', "side\n" );
+  commit_all( $repo, 'bottom' );
+
+  my ( undef, $err, $status ) = rebase_apply( $repo, qw( --apply master ) );
+
+  is $status >> 8, 0, 'the rebase succeeded'
+    or diag $err;
+
+  is_deeply note_modes( $repo, 'HEAD' ) || {}, { sidefile => '0700' }, 'only the file the rebase left alone is recorded';
+
+};
+
+#-------------------------------------------------------------------------------
+
+subtest 'rebase --apply: a commit that had no note gets none' => sub {
+
+  my $repo = forked_history();
+
+  chmod 0700, write_file( $repo, 'sidefile', "side\n" );
+  commit_all( $repo, 'side' );
+
+  git_in( $repo, qw( notes --ref gitperms remove HEAD ) );
+
+  my ( $out, $err, $status ) = rebase_apply( $repo, qw( --apply master ) );
+
+  is $status >> 8, 0,   'the rebase succeeded';
+  is "$out$err",   q{}, 'and nothing is said';
+
+  ok ! note_modes( $repo, 'HEAD' ), 'the rebased commit has no note';
+
+};
+
+#-------------------------------------------------------------------------------
+# git does not list an amend made at a conflict stop among the rewritten
+# commits, though the commits replayed after it sit on top of it.
+
+subtest 'rebase --apply: a mode changed in an amend at a conflict stop is kept' => sub {
+
+  my $repo = installed_repo();
+
+  write_file( $repo, 'base', "base\n" );
+  commit_all( $repo, 'base' );
+
+  git_in( $repo, 'branch', 'side' );
+
+  write_file( $repo, 'base', "upstream\n" );
+  commit_all( $repo, 'upstream' );
+
+  git_in( $repo, 'checkout', '--quiet', 'side' );
+
+  my $f = write_file( $repo, 'f', "f\n" );
+
+  chmod 0700, $f, write_file( $repo, 'g', "g\n" );
+  commit_all( $repo, 'add f and g' );
+
+  write_file( $repo, 'base', "side\n" );
+  commit_all( $repo, 'conflict' );
+
+  my ( undef, undef, $status ) = rebase_apply( $repo, qw( --apply master ) );
+
+  isnt $status >> 8, 0, 'the rebase stopped on the conflict';
+
+  chmod 0750, $f;
+
+  write_file( $repo, 'base', "resolved\n" );
+  git_in( $repo, qw( checkout --quiet HEAD -- base ) );
+  git_in( $repo, qw( commit --quiet --amend -m ), 'add f and g, f at 0750' );
+
+  write_file( $repo, 'base', "resolved\n" );
+  git_in( $repo, qw( add base ) );
+
+  ( undef, my $err, $status )
+    = capture_in( $repo->{ root }, { %{ $repo->{ env } }, GIT_EDITOR => 'true' }, qw( git rebase --continue ) );
+
+  is $status >> 8, 0, 'the rebase finished'
+    or diag $err;
+
+  for my $rev ( qw( HEAD~1 HEAD ) ) {
+
+    my $modes = note_modes( $repo, $rev ) || {};
+
+    is $modes->{ f }, '0750', "$rev records f at the 0750 set by hand";
+    is $modes->{ g }, '0700', 'and g at its original 0700';
+
+  }
+
+  is file_mode( $repo, 'f' ), '0750', 'f is left at 0750';
+  is file_mode( $repo, 'g' ), '0700', 'and g back at 0700';
+
+};
+
+#-------------------------------------------------------------------------------
+# The default backend writes a note for each commit it makes, so one that is
+# missing there was not lost to the rebase and is not filled in.
+
+subtest 'the default backend: a missing note is still not filled in' => sub {
+
+  my $repo = forked_history();
+
+  chmod 0700, write_file( $repo, 'sidefile', "side\n" );
+  commit_all( $repo, 'side' );
+
+  unlink File::Spec->catfile( $repo->{ root }, qw( .git hooks post-commit ) )
+    or die "remove post-commit: $!";
+
+  my ( undef, $err, $status ) = rebase_apply( $repo, qw( --merge master ) );
+
+  is $status >> 8, 0, 'the rebase succeeded'
+    or diag $err;
+
+  ok ! note_modes( $repo, 'HEAD' ), 'the rebased commit has no note';
+
 };
 
 done_testing();

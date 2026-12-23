@@ -152,8 +152,8 @@ subtest 'the paths handed to restorecon are absolute' => sub {
 
 };
 
-# restorecon hands each input line to glob(3) with these flags, so what it
-# relabels is what each line expands to, not the line itself.
+# restorecon hands each input line to glob(3) with the flags in $flags below,
+# so what it relabels is what each line expands to, not the line itself.
 
 subtest 'a name holding glob characters reaches only its own file' => sub {
 

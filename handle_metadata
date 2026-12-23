@@ -378,7 +378,8 @@ sub split_ls_tree {
 #
 # hash-object applies the same filters git would, so a repository using
 # clean/smudge or end-of-line conversion is compared on the same terms git
-# compares it. Anything else that cannot be hashed (a path not in HEAD, a
+# compares it. A file only its mode makes unreadable is left to
+# hidden_by_mode. Anything else that cannot be hashed (a path not in HEAD, a
 # symlink, whose blob is its target text rather than the content hash-object
 # reads) answers no, which leaves the file ignored.
 
@@ -399,10 +400,10 @@ sub content_matches_head {
 }
 
 # Whether $file is a file of the user's own that only its mode keeps from
-# being read. git reports one as modified whatever it holds, and nobody can
-# say whether it does: a size other than HEAD's shows it was edited, and
-# otherwise the mode is taken for the damage. Another owner's file is left
-# out, since only root could change its mode.
+# being read. git reports such a file as modified whatever it holds, and its
+# content cannot be read to check: a size other than HEAD's is taken for an
+# edit, and otherwise the mode is taken for the damage. Another owner's file
+# is left out, since only root could change its mode.
 
 sub hidden_by_mode {
 
@@ -846,9 +847,9 @@ sub printable {
 } ## end sub printable
 
 # The largest note to read, in bytes: gitperms.maxNoteBytes when git config,
-# in any scope, sets it to a positive integer (git's k, m and g suffixes work),
-# NOTE_MAX_BYTES otherwise. Zero or a negative value is not a way to turn
-# the limit off: it is reported, like a value git cannot read, and the
+# in any scope, sets it to a positive integer (git's k, m and g suffixes
+# work), NOTE_MAX_BYTES otherwise. Zero or a negative value is not a way to
+# turn the limit off: it is reported, like a value git cannot read, and the
 # default used. Read once a run, so a bad value is reported once.
 
 sub note_max_bytes {
@@ -1645,9 +1646,9 @@ sub checkout_mode {
 
 }
 
-# Give each path in $by_hand the facts of its record there, where $note says
-# otherwise: a fixup applied after the change rewrote the file, and the fresh
-# record holds what git wrote. Returns the number of records changed.
+# Where $note and $by_hand disagree about a path, copy the facts $by_hand
+# holds into $note: a fixup applied after the change rewrote the file, and the
+# fresh record holds what git wrote. Returns the number of records changed.
 
 sub keep_by_hand {
 

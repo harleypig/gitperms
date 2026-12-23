@@ -217,7 +217,8 @@ subtest "a later commit's own mode change survives the rebase" => sub {
 };
 
 #-------------------------------------------------------------------------------
-# The fixup rewrites f, at the mode a checkout gives, after the change by hand.
+# The fixup rewrites f, at the mode a checkout gives, after the change by
+# hand.
 
 subtest 'a mode changed at an edit stop survives a later fixup of that file' => sub {
 
@@ -261,8 +262,9 @@ subtest 'a mode changed at an edit stop survives a later fixup of that file' => 
 };
 
 #-------------------------------------------------------------------------------
-# Rebasing onto the parent it already has, git fast-forwards to the commit to
-# edit: its original note is in place, over files just checked out.
+# When a branch is rebased onto the parent it already has, git fast-forwards
+# to the commit to edit: its original note is in place, over files just
+# checked out.
 
 subtest 'an amend at a fast-forwarded edit stop keeps the modes nobody changed' => sub {
 

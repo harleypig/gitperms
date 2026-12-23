@@ -30,8 +30,9 @@ my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harnes
 # shows what it exits with.
 my @HOOKS = qw( post-checkout post-merge );
 
-# label, how to spoil the note on side, what the hooks print, and what --set exits
-# with by hand. A missing note is not a refusal, so --set exits 0 for it.
+# label, how to spoil the note on side, what the hooks print, and what --set
+# exits with by hand. A missing note is not a refusal, so the hooks print
+# nothing and --set exits 0 for it.
 my @STATES = (
   [ 'a note that is not JSON',    [ qw( notes --ref gitperms add -f -m ), '{ not json', 'side' ], qr/not valid gitperms JSON/, 1 ],
   [ 'a note over the size limit', [qw( config gitperms.maxNoteBytes 10 )],                        qr/over the 10-byte limit/,  1 ],
@@ -93,6 +94,8 @@ for my $state ( @STATES ) {
 
   my ( $label, $spoil, $warning, $by_hand ) = @$state;
 
+  my $prints = $by_hand ? 'and prints the warning' : 'and prints nothing';
+
   subtest $label => sub {
 
     my $repo = side_ahead();
@@ -106,7 +109,7 @@ for my $state ( @STATES ) {
     my ( undef, $err, $status ) = git_in( $repo, qw( checkout --quiet side ) );
 
     is $status >> 8, 0, 'git checkout exits 0';
-    like $err, $warning, 'and prints what it should';
+    like $err, $warning, $prints;
     is sidefile_mode( $repo ), '0755', 'sidefile is left as the checkout wrote it';
 
     for my $hook ( @HOOKS ) {
@@ -114,7 +117,7 @@ for my $state ( @STATES ) {
       my ( $out, $hook_err, $hook_status ) = run_installed( $repo, $hook );
 
       is $hook_status >> 8, 0, "the $hook hook exits 0";
-      like "$out$hook_err", $warning, 'and prints what it should';
+      like "$out$hook_err", $warning, $prints;
 
     }
 
@@ -127,7 +130,7 @@ for my $state ( @STATES ) {
     ( undef, $err, $status ) = git_in( $repo, qw( merge --quiet side ) );
 
     is $status >> 8, 0, 'git merge exits 0';
-    like $err, $warning, 'and prints what it should';
+    like $err, $warning, $prints;
 
   };
 } ## end for my $state ( @STATES)

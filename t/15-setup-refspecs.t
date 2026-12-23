@@ -223,10 +223,10 @@ subtest 'origin is chosen among several remotes' => sub {
 };
 
 #-------------------------------------------------------------------------------
-# `git remote` also lists a name that only has settings, such as a prune
+# `git remote` also lists a name that has only settings, such as a prune
 # preference in global config. With no URL there is nothing to push to.
 
-subtest 'a remote that only has settings in global config does not count' => sub {
+subtest 'a remote that has only settings in global config does not count' => sub {
 
   for my $case ( [ ['upstream'], lines_for( 'upstream' ) ], [ [], [] ] ) {
 

@@ -381,7 +381,8 @@ subtest 'a filename containing % is not injected into a sprintf format' => sub {
 };
 
 #-------------------------------------------------------------------------------
-# git cannot read such a file, so it reports it modified whatever it holds.
+# git cannot read a file whose mode denies it, so it reports the file as
+# modified whatever it holds.
 
 subtest 'a file only its mode makes unreadable is recorded and restored' => sub {
 

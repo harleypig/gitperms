@@ -16,6 +16,7 @@ use File::Path              qw( mkpath );
 use File::Spec              ();
 use File::Temp              qw( tempdir );
 use GitPerms::Test::Harness ();
+use JSON::PP                ();
 use POSIX                   ();
 
 our @EXPORT_OK = qw(
@@ -29,6 +30,9 @@ our @EXPORT_OK = qw(
   run_script
   run_with_timeout
   note_for_head
+  setup_path
+  installed_repo
+  note_modes
 );
 
 #-------------------------------------------------------------------------------
@@ -262,6 +266,62 @@ sub note_for_head {
   return $out;
 
 }
+
+#-------------------------------------------------------------------------------
+# The setup script beside the handle_metadata under test.
+
+sub setup_path {
+
+  return File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
+
+}
+
+#-------------------------------------------------------------------------------
+# As new_repo(), with setup run on it, so git fires the hooks.
+
+sub installed_repo {
+
+  my $repo = new_repo();
+
+  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', setup_path(), $repo->{ root } );
+
+  die "setup failed (status $status): $out$err"
+    if $status != 0;
+
+  return $repo;
+
+}
+
+#-------------------------------------------------------------------------------
+# path -> chmod from the note on $rev (HEAD by default), or undef when there
+# is no usable note. $dir is the work tree $rev is read from, for a linked
+# one whose HEAD differs; the repository's own by default.
+
+sub note_modes {
+
+  my ( $repo, $rev, $dir ) = @_;
+
+  $rev = 'HEAD'          if ! defined $rev;
+  $dir = $repo->{ root } if ! defined $dir;
+
+  my ( $out, undef, $status ) = git_in( $repo, '-C', $dir, 'notes', '--ref', 'gitperms', 'show', $rev );
+
+  return if $status != 0;
+
+  my $note = eval { JSON::PP->new->decode( $out ) }
+    or return;
+
+  my %mode;
+
+  for my $md ( values %$note ) {
+    for my $record ( values %$md ) {
+      $mode{ $_ } = $record->{ chmod } for @{ $record->{ name } };
+    }
+  }
+
+  return \%mode;
+
+} ## end sub note_modes
 
 #-------------------------------------------------------------------------------
 # Run $code in a child process under a wall-clock limit, so a regression that

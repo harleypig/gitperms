@@ -18,57 +18,11 @@ use lib 't/lib';
 use Test::More;
 
 use File::Spec ();
-use JSON::PP   ();
 
-use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo qw( capture_in git_available git_in write_file commit_all installed_repo note_modes );
 
 plan skip_all => 'git is not available'
   if ! git_available();
-
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
-
-#-------------------------------------------------------------------------------
-
-sub installed_repo {
-
-  my $repo = new_repo();
-
-  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
-
-  die "setup failed (status $status): $out$err"
-    if $status != 0;
-
-  return $repo;
-
-}
-
-#-------------------------------------------------------------------------------
-# path -> chmod from the note on HEAD of $dir, or undef when there is no
-# usable note.
-
-sub note_modes {
-
-  my ( $repo, $dir ) = @_;
-
-  my ( $out, undef, $status ) = git_in( $repo, '-C', $dir, 'notes', '--ref', 'gitperms', 'show', 'HEAD' );
-
-  return if $status != 0;
-
-  my $note = eval { JSON::PP->new->decode( $out ) }
-    or return;
-
-  my %mode;
-
-  for my $md ( values %$note ) {
-    for my $record ( values %$md ) {
-      $mode{ $_ } = $record->{ chmod } for @{ $record->{ name } };
-    }
-  }
-
-  return \%mode;
-
-} ## end sub note_modes
 
 #-------------------------------------------------------------------------------
 
@@ -173,7 +127,7 @@ sub rebase_restores {
   git_at( $repo, $dir, 'add', 'later' );
   git_at( $repo, $dir, 'commit', '--quiet', '-m', 'later' );
 
-  is note_modes( $repo, $dir )->{ sidefile }, '0700', 'the next commit records sidefile at 0700';
+  is note_modes( $repo, 'HEAD', $dir )->{ sidefile }, '0700', 'the next commit records sidefile at 0700';
 
   return;
 
@@ -302,7 +256,7 @@ subtest 'an amend that gives back the same commit records the new mode' => sub {
 
   is $err, q{}, 'and no hook complained';
 
-  is note_modes( $repo, $repo->{ root } )->{ plain }, '0640', 'the note records the amended 0640';
+  is note_modes( $repo )->{ plain }, '0640', 'the note records the amended 0640';
 
   is mode_of( $plain ), '0640', 'and the file is left at 0640';
 
@@ -335,7 +289,7 @@ subtest 'a rebase that replays a commit unchanged keeps its note' => sub {
 
   unlike $err, qr/already has/, 'no hook complained about the note already there';
 
-  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'the note still records 0700';
+  is note_modes( $repo )->{ sidefile }, '0700', 'the note still records 0700';
 
   is mode_of( $sidefile ), '0700', 'and sidefile is restored to it';
 
@@ -412,7 +366,7 @@ subtest 'a commit undone and made again records the new mode' => sub {
   is $after,       $before, 'with the same id';
   is $err,         q{},     'and no hook complained';
 
-  is note_modes( $repo, $repo->{ root } )->{ second }, '0640', 'the note records the new 0640';
+  is note_modes( $repo )->{ second }, '0640', 'the note records the new 0640';
 
 };
 
@@ -433,7 +387,7 @@ subtest 'a rebase that replays a merge unchanged keeps its note' => sub {
 
   my ( $before ) = git_in( $repo, 'rev-parse', 'HEAD' );
 
-  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'the merge records 0700';
+  is note_modes( $repo )->{ sidefile }, '0700', 'the merge records 0700';
 
   my ( undef, $err, $status ) = git_at( $repo, $repo->{ root }, qw( rebase --quiet --force-rebase --rebase-merges HEAD~2 ) );
 
@@ -444,7 +398,7 @@ subtest 'a rebase that replays a merge unchanged keeps its note' => sub {
 
   is $after, $before, 'the replayed merge has the same id';
 
-  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'and its note still records 0700';
+  is note_modes( $repo )->{ sidefile }, '0700', 'and its note still records 0700';
 
 };
 
@@ -469,7 +423,7 @@ subtest 'a cherry-pick that gives back a commit keeps its note' => sub {
 
   is $after, $before, 'with the same id';
 
-  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'the note still records 0700, not what the checkout wrote';
+  is note_modes( $repo )->{ sidefile }, '0700', 'the note still records 0700, not what the checkout wrote';
 
 };
 

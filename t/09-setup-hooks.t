@@ -20,26 +20,20 @@ use Test::More;
 
 use File::Spec ();
 
-use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo qw( capture_in git_available new_repo git_in write_file commit_all setup_path installed_repo );
 
 plan skip_all => 'git is not available'
   if ! git_available();
 
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
+my $setup = setup_path();
 
 #-------------------------------------------------------------------------------
 # A repository with gitperms installed and one commit whose note records a
 # 0600 file -- a mode git cannot represent, so only a working hook restores it.
 
-sub installed_repo {
+sub repo_with_secret {
 
-  my $repo = new_repo();
-
-  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
-
-  die "setup failed (status $status): $out$err"
-    if $status != 0;
+  my $repo = installed_repo();
 
   chmod 0600, write_file( $repo, 'secret', "secret\n" );
 
@@ -50,7 +44,7 @@ sub installed_repo {
 
   return $repo;
 
-} ## end sub installed_repo
+}
 
 #-------------------------------------------------------------------------------
 
@@ -129,7 +123,7 @@ sub commit_secret_in {
 
 subtest 'setup installs the hooks and the script' => sub {
 
-  my $repo = installed_repo();
+  my $repo = repo_with_secret();
 
   my $hooks = File::Spec->catdir( $repo->{ root }, '.git', 'hooks' );
 
@@ -158,7 +152,7 @@ subtest 'setup refuses a repository that has a post-index-change hook' => sub {
 
 subtest 'a commit in the main work tree is recorded' => sub {
 
-  my $repo = installed_repo();
+  my $repo = repo_with_secret();
 
   like note_in( $repo, $repo->{ root } ), qr/"secret"/, 'post-commit wrote a note naming the file';
 
@@ -166,7 +160,7 @@ subtest 'a commit in the main work tree is recorded' => sub {
 
 subtest 'git worktree add, where .git is a file' => sub {
 
-  my $repo = installed_repo();
+  my $repo = repo_with_secret();
 
   my ( $linked, $err, $status ) = add_worktree( $repo );
 
@@ -183,7 +177,7 @@ subtest 'git worktree add, where .git is a file' => sub {
 
 subtest 'a commit in a linked worktree is recorded' => sub {
 
-  my $repo = installed_repo();
+  my $repo = repo_with_secret();
 
   my ( $linked ) = add_worktree( $repo );
 
@@ -204,7 +198,7 @@ subtest 'a commit in a linked worktree is recorded' => sub {
 
 subtest 'a merge in a linked worktree restores modes' => sub {
 
-  my $repo = installed_repo();
+  my $repo = repo_with_secret();
 
   my ( $linked ) = add_worktree( $repo );
 

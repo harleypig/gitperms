@@ -16,56 +16,11 @@ use lib 't/lib';
 use Test::More;
 
 use File::Spec ();
-use JSON::PP   ();
 
-use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo qw( capture_in git_available git_in write_file commit_all installed_repo note_modes );
 
 plan skip_all => 'git is not available'
   if ! git_available();
-
-my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
-
-#-------------------------------------------------------------------------------
-
-sub installed_repo {
-
-  my $repo = new_repo();
-
-  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
-
-  die "setup failed (status $status): $out$err"
-    if $status != 0;
-
-  return $repo;
-
-}
-
-#-------------------------------------------------------------------------------
-# path -> chmod from the note on $rev, or undef when there is no usable note.
-
-sub note_modes {
-
-  my ( $repo, $rev ) = @_;
-
-  my ( $out, undef, $status ) = git_in( $repo, 'notes', '--ref', 'gitperms', 'show', $rev );
-
-  return if $status != 0;
-
-  my $note = eval { JSON::PP->new->decode( $out ) }
-    or return;
-
-  my %mode;
-
-  for my $md ( values %$note ) {
-    for my $record ( values %$md ) {
-      $mode{ $_ } = $record->{ chmod } for @{ $record->{ name } };
-    }
-  }
-
-  return \%mode;
-
-} ## end sub note_modes
 
 #-------------------------------------------------------------------------------
 # git in the work tree, with $editor as the rebase todo-list editor.

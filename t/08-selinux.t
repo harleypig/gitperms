@@ -12,6 +12,7 @@ use lib 't/lib';
 
 use Test::More;
 
+use File::Glob qw( bsd_glob GLOB_BRACE GLOB_NOCHECK GLOB_QUOTE GLOB_TILDE );
 use File::Path qw( mkpath );
 use File::Spec ();
 use File::Temp qw( tempdir );
@@ -148,6 +149,43 @@ subtest 'the paths handed to restorecon are absolute' => sub {
   is_deeply \@seen,
     [ File::Spec->catfile( $tmp, 'plain' ), File::Spec->catfile( $tmp, 'sub/nested' ) ],
     'each path is prefixed with the top level';
+
+};
+
+# restorecon hands each input line to glob(3) with these flags, so what it
+# relabels is what each line expands to, not the line itself.
+
+subtest 'a name holding glob characters reaches only its own file' => sub {
+
+  my $top = File::Spec->catdir( $tmp, 'glob' );
+
+  mkpath( [ map { File::Spec->catdir( $top, $_ ) } 'd*r', 'dxr' ] );
+
+  my @names = ( 'a*', 'ab', 'q?', 'qz', '[x]', 'x', '{m,n}', 'm', 'n', 'back\\slash', 'backslash', 'd*r/f', 'dxr/f' );
+
+  for my $name ( @names ) {
+
+    open my $fh, '>', "$top/$name" or die "create $name: $!";
+    close $fh or die "close $name: $!";
+
+  }
+
+  my $log = File::Spec->catfile( $tmp, 'seen-glob' );
+  my $bin = stub_restorecon( 'record-glob', "#!/bin/sh\ncat > '$log'\n" );
+
+  $pkg->can( 't_set_se_enforcing' )->( 1 );
+  $pkg->can( 't_set_topdir' )->( $top );
+  $pkg->can( 't_set_quiet' )->( 1 );
+
+  restor_ctx_with( $bin . ':' . $ENV{ PATH }, @names );
+
+  open my $fh, '<', $log or die "read $log: $!";
+  chomp( my @lines = <$fh> );
+  close $fh;
+
+  my $flags = GLOB_BRACE | GLOB_NOCHECK | GLOB_QUOTE | GLOB_TILDE;
+
+  is_deeply [ map { [ bsd_glob( $_, $flags ) ] } @lines ], [ map { ["$top/$_"] } @names ], 'each line expands to the one file named';
 
 };
 

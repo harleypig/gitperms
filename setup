@@ -67,13 +67,47 @@ if [ -e "${hooks}/post-commit" ] || [ -e "${hooks}/post-checkout" ] || [ -e "${h
 
 fi
 
-cp "${src_dir}/post-commit" "${src_dir}/post-checkout" "${src_dir}/post-rewrite" "$hooks"
-ln -s post-checkout "${hooks}/post-merge"
-cp "${src_dir}/handle_metadata" "$script_dir"
-chmod 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/post-rewrite" "${script_dir}/handle_metadata"
+# Hooks in a directory the repository tracks can be committed, and then run in
+# every clone that points core.hooksPath there, with or without gitperms.
+if [ -n "$(git --literal-pathspecs ls-files -- "$hooks" | head -n 1)" ]; then
+
+  echo "Warning: $hooks holds files git tracks, so the hooks installed there can be committed" >&2
+  echo "In a clone where setup has not run, they would fail for want of handle_metadata" >&2
+
+fi
+
+cp -- "${src_dir}/post-commit" "${src_dir}/post-checkout" "${src_dir}/post-rewrite" "$hooks"
+ln -s -- post-checkout "${hooks}/post-merge"
+cp -- "${src_dir}/handle_metadata" "$script_dir"
+chmod -- 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/post-rewrite" "${script_dir}/handle_metadata"
+
+# The remote to exchange notes with: origin, or the only one there is.
+remotes=$(git remote)
+
+if printf '%s\n' "$remotes" | grep -qxF origin; then
+
+  remote=origin
+
+elif [ "$(printf '%s\n' "$remotes" | grep -c .)" -eq 1 ]; then
+
+  remote=$remotes
+
+else
+
+  # Settings for a remote that does not exist do nothing, and stop a later
+  # `git remote add` of that name.
+  echo "No remote is named origin and there is not exactly one other, so no remote was configured"
+  echo "To push and fetch the notes, run these in $dest_dir with the remote's name for <remote>:"
+  echo
+  echo "  git config --add remote.<remote>.push HEAD"
+  echo "  git config --add remote.<remote>.push refs/notes/gitperms:refs/notes/gitperms"
+  echo "  git config --add remote.<remote>.fetch refs/notes/gitperms:refs/notes/gitperms"
+  exit 0
+
+fi
 
 # Nothing is forced: a '+' here would let a bare push or fetch overwrite
 # someone else's branch, tag or note. Tags are left to git's own handling.
-git config --add remote.origin.push 'HEAD'
-git config --add remote.origin.push 'refs/notes/gitperms:refs/notes/gitperms'
-git config --add remote.origin.fetch 'refs/notes/gitperms:refs/notes/gitperms'
+git config --add "remote.${remote}.push" 'HEAD'
+git config --add "remote.${remote}.push" 'refs/notes/gitperms:refs/notes/gitperms'
+git config --add "remote.${remote}.fetch" 'refs/notes/gitperms:refs/notes/gitperms'

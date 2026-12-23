@@ -3,8 +3,8 @@
 # Tier 3 -- the operations that are unsafe to run against a working system:
 #
 #   * chown to arbitrary uids and gids
-#   * device nodes via mknod(1), and the major/minor split in
-#     make_special_file
+#   * device nodes, made with mknod(1), being recorded and having their mode
+#     and times restored
 #   * FS_IOC_SETFLAGS, including the immutable and append-only flags that need
 #     CAP_LINUX_IMMUTABLE
 #   * hardlink reconstruction, which unlinks and relinks real files

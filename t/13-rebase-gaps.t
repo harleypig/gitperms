@@ -216,4 +216,86 @@ subtest "a later commit's own mode change survives the rebase" => sub {
 
 };
 
+#-------------------------------------------------------------------------------
+# The fixup rewrites f, at the mode a checkout gives, after the change by hand.
+
+subtest 'a mode changed at an edit stop survives a later fixup of that file' => sub {
+
+  my $repo = forked_history();
+
+  my $f = write_file( $repo, 'f', "f\n" );
+
+  chmod 0700, $f;
+  commit_all( $repo, 'add f' );
+
+  write_file( $repo, 'g', "g\n" );
+  commit_all( $repo, 'add g' );
+
+  write_file( $repo, 'f', "f, fixed\n" );
+  commit_all( $repo, 'fixup! add f' );
+
+  my ( undef, $err, $status ) = git_seq( $repo, q{sed -i -e '1s/^pick/edit/'}, qw( rebase --quiet -i --autosquash master ) );
+
+  is $status >> 8, 0, 'the rebase stopped for the edit'
+    or diag $err;
+
+  chmod 0750, $f;
+
+  git_in( $repo, 'commit', '--quiet', '--amend', '-m', 'add f, at 0750' );
+
+  ( undef, $err, $status )
+    = capture_in( $repo->{ root }, { %{ $repo->{ env } }, GIT_EDITOR => 'true' }, qw( git rebase --continue ) );
+
+  is $status >> 8, 0, 'the rebase finished'
+    or diag $err;
+
+  my ( $content ) = git_in( $repo, 'show', 'HEAD~1:f' );
+
+  is $content, "f, fixed\n", 'the fixup was applied to the edited commit';
+
+  is note_modes( $repo, 'HEAD~1' )->{ f }, '0750', 'which records the 0750 set by hand';
+  is note_modes( $repo, 'HEAD' )->{ f },   '0750', 'as does the commit replayed after it';
+
+  is sprintf( '%04o', ( stat $f )[2] & 07777 ), '0750', 'and the file is left at 0750';
+
+};
+
+#-------------------------------------------------------------------------------
+# Rebasing onto the parent it already has, git fast-forwards to the commit to
+# edit: its original note is in place, over files just checked out.
+
+subtest 'an amend at a fast-forwarded edit stop keeps the modes nobody changed' => sub {
+
+  my $repo = forked_history();
+
+  my $f = write_file( $repo, 'f', "f\n" );
+  my $g = write_file( $repo, 'g', "g\n" );
+
+  chmod 0700, $f, $g;
+  commit_all( $repo, 'add f and g' );
+
+  write_file( $repo, 'h', "h\n" );
+  commit_all( $repo, 'add h' );
+
+  git_seq( $repo, q{sed -i -e '1s/^pick/edit/'}, qw( rebase --quiet -i HEAD~2 ) );
+
+  chmod 0750, $f;
+
+  git_in( $repo, 'commit', '--quiet', '--amend', '-m', 'add f and g, f at 0750' );
+
+  my ( undef, $err, $status ) = git_in( $repo, 'rebase', '--continue' );
+
+  is $status >> 8, 0, 'the rebase finished'
+    or diag $err;
+
+  for my $rev ( qw( HEAD~1 HEAD ) ) {
+
+    my $modes = note_modes( $repo, $rev );
+
+    is $modes->{ f }, '0750', "$rev records f at the 0750 set by hand";
+    is $modes->{ g }, '0700', "and g at its original 0700";
+
+  }
+};
+
 done_testing();

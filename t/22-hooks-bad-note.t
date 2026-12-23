@@ -4,7 +4,8 @@
 # warn and exit 0). git has already switched or merged when the hook runs,
 # and `git checkout` exits with the hook's status, so the hooks must say what
 # is wrong and still succeed. --set run by hand keeps its failing status, and
-# so does a hook that cannot run handle_metadata at all.
+# so does a hook that cannot run handle_metadata at all. A commit with no
+# note is not a failure, so the hooks say nothing of one.
 
 ## no critic qw( ValuesAndExpressions::ProhibitLeadingZeros Lax::ProhibitLeadingZeros::ExceptChmod )
 
@@ -29,12 +30,12 @@ my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harnes
 # shows what it exits with.
 my @HOOKS = qw( post-checkout post-merge );
 
-# label, how to spoil the note on side, the warning, and what --set exits
+# label, how to spoil the note on side, what the hooks print, and what --set exits
 # with by hand. A missing note is not a refusal, so --set exits 0 for it.
 my @STATES = (
   [ 'a note that is not JSON',    [ qw( notes --ref gitperms add -f -m ), '{ not json', 'side' ], qr/not valid gitperms JSON/, 1 ],
   [ 'a note over the size limit', [qw( config gitperms.maxNoteBytes 10 )],                        qr/over the 10-byte limit/,  1 ],
-  [ 'a commit that has no note',  [qw( notes --ref gitperms remove side )],                       qr/does not have a note/,    0 ],
+  [ 'a commit that has no note',  [qw( notes --ref gitperms remove side )],                       qr/\A\z/,                    0 ],
 );
 
 #-------------------------------------------------------------------------------
@@ -105,7 +106,7 @@ for my $state ( @STATES ) {
     my ( undef, $err, $status ) = git_in( $repo, qw( checkout --quiet side ) );
 
     is $status >> 8, 0, 'git checkout exits 0';
-    like $err, $warning, 'and prints the warning';
+    like $err, $warning, 'and prints what it should';
     is sidefile_mode( $repo ), '0755', 'sidefile is left as the checkout wrote it';
 
     for my $hook ( @HOOKS ) {
@@ -113,7 +114,7 @@ for my $state ( @STATES ) {
       my ( $out, $hook_err, $hook_status ) = run_installed( $repo, $hook );
 
       is $hook_status >> 8, 0, "the $hook hook exits 0";
-      like "$out$hook_err", $warning, 'and prints the warning';
+      like "$out$hook_err", $warning, 'and prints what it should';
 
     }
 
@@ -126,7 +127,7 @@ for my $state ( @STATES ) {
     ( undef, $err, $status ) = git_in( $repo, qw( merge --quiet side ) );
 
     is $status >> 8, 0, 'git merge exits 0';
-    like $err, $warning, 'and prints the warning';
+    like $err, $warning, 'and prints what it should';
 
   };
 } ## end for my $state ( @STATES)

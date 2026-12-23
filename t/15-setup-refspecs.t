@@ -169,6 +169,78 @@ subtest 'setup writes exactly the chosen refspecs' => sub {
 
 };
 
+#-------------------------------------------------------------------------------
+# A repository with the named remotes and setup run on it. Returns the remote
+# settings setup added, setup's output, and the repository.
+
+sub setup_with_remotes {
+
+  my ( @remotes ) = @_;
+
+  my $repo = new_repo();
+
+  git_in( $repo, 'remote', 'add', $_, "/nowhere/$_" ) for @remotes;
+
+  my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
+
+  is $status >> 8, 0, 'setup succeeds'
+    or diag "$out$err";
+
+  my ( $config ) = git_in( $repo, 'config', '--get-regexp', '^remote[.].*[.](push|fetch)$' );
+
+  return ( [ grep { ! /refs\/heads/ } split /\n/, $config ], $out, $repo );
+
+} ## end sub setup_with_remotes
+
+#-------------------------------------------------------------------------------
+
+sub lines_for {
+
+  my ( $remote ) = @_;
+
+  my $notes = 'refs/notes/gitperms:refs/notes/gitperms';
+
+  return [ "remote.$remote.push HEAD", "remote.$remote.push $notes", "remote.$remote.fetch $notes" ];
+
+}
+
+#-------------------------------------------------------------------------------
+
+subtest 'a single remote is configured under its own name' => sub {
+
+  my ( $config ) = setup_with_remotes( 'up.stream' );
+
+  is_deeply $config, lines_for( 'up.stream' ), 'the three lines name the one remote';
+
+};
+
+subtest 'origin is chosen among several remotes' => sub {
+
+  my ( $config ) = setup_with_remotes( qw( alpha origin zeta ) );
+
+  is_deeply $config, lines_for( 'origin' ), 'the three lines name origin';
+
+};
+
+for my $remotes ( [], [qw( alpha beta )] ) {
+
+  subtest 'no origin and ' . @$remotes . ' other remotes: nothing is guessed' => sub {
+
+    my ( $config, $out, $repo ) = setup_with_remotes( @$remotes );
+
+    is_deeply $config, [], 'no remote settings are written';
+
+    like $out, qr/^  git config --add remote[.]<remote>[.]\Q$_\E$/m, "setup prints the $_ line to run"
+      for 'push HEAD', map { "$_ refs/notes/gitperms:refs/notes/gitperms" } qw( push fetch );
+
+    my ( undef, $err, $status ) = git_in( $repo, qw( remote add origin /nowhere/origin ) );
+
+    is $status >> 8, 0, 'and a remote named origin can still be added'
+      or diag $err;
+
+  };
+} ## end for my $remotes ( ...)
+
 subtest 'a bare push does not force a stale branch onto origin' => sub {
 
   my $box = sandbox();

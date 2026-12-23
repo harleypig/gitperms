@@ -365,6 +365,21 @@ subtest 'setup warns when core.hooksPath is a tracked directory' => sub {
 
   like $err, qr/Warning: -hooks holds files git tracks/, 'and says the hooks can be committed';
 
+  # Commit them and clone: the warning says what that clone then meets.
+  git_in( $repo, 'add', '--all', '.' );
+  git_in( $repo, 'commit', '--quiet', '-m', 'commit the hooks' );
+
+  my $root = File::Spec->catdir( $repo->{ base }, 'clone' );
+
+  git_in( $repo, 'clone', '--quiet', $repo->{ root }, $root );
+  git_in( $repo, '-C', $root, 'config', 'core.hooksPath', '-hooks' );
+
+  my ( undef, undef, $clone_exit ) = run_setup( $repo, $repo->{ base }, $root );
+
+  isnt $clone_exit, 0, 'setup refuses a clone that has the committed hooks';
+
+  like $err, qr/setup refuses to run.*handle_metadata is copied/s, 'as the warning says, with the way out';
+
   for my $name ( qw( post-commit post-checkout post-merge post-rewrite ) ) {
     ok -x File::Spec->catfile( $repo->{ root }, '-hooks', $name ), "$name is installed";
   }

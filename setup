@@ -72,7 +72,8 @@ fi
 if [ -n "$(git --literal-pathspecs ls-files -- "$hooks" | head -n 1)" ]; then
 
   echo "Warning: $hooks holds files git tracks, so the hooks installed there can be committed" >&2
-  echo "In a clone where setup has not run, they would fail for want of handle_metadata" >&2
+  echo "In a clone that uses them, setup refuses to run because they exist, and they fail" >&2
+  echo "until handle_metadata is copied by hand into that clone's .git/hooks" >&2
 
 fi
 
@@ -81,8 +82,14 @@ ln -s -- post-checkout "${hooks}/post-merge"
 cp -- "${src_dir}/handle_metadata" "$script_dir"
 chmod -- 0755 "${hooks}/post-commit" "${hooks}/post-checkout" "${hooks}/post-rewrite" "${script_dir}/handle_metadata"
 
-# The remote to exchange notes with: origin, or the only one there is.
-remotes=$(git remote)
+# The remote to exchange notes with: origin, or the only one there is. git
+# remote also lists a name that only has settings, such as remote.origin.prune
+# in global config, so only one with a URL counts.
+remotes=$(git remote | while IFS= read -r name; do
+
+  [ -z "$(git config --get "remote.${name}.url")" ] || printf '%s\n' "$name"
+
+done)
 
 if printf '%s\n' "$remotes" | grep -qxF origin; then
 
@@ -96,7 +103,7 @@ else
 
   # Settings for a remote that does not exist do nothing, and stop a later
   # `git remote add` of that name.
-  echo "No remote is named origin and there is not exactly one other, so no remote was configured"
+  echo "No remote with a URL is named origin and there is not exactly one other, so no remote was configured"
   echo "To push and fetch the notes, run these in $dest_dir with the remote's name for <remote>:"
   echo
   echo "  git config --add remote.<remote>.push HEAD"

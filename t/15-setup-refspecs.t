@@ -222,6 +222,40 @@ subtest 'origin is chosen among several remotes' => sub {
 
 };
 
+#-------------------------------------------------------------------------------
+# `git remote` also lists a name that only has settings, such as a prune
+# preference in global config. With no URL there is nothing to push to.
+
+subtest 'a remote that only has settings in global config does not count' => sub {
+
+  for my $case ( [ ['upstream'], lines_for( 'upstream' ) ], [ [], [] ] ) {
+
+    my ( $remotes, $expected ) = @$case;
+
+    my $repo = new_repo();
+
+    # The sandbox env already sets GIT_CONFIG_NOSYSTEM.
+    $repo->{ env }{ GIT_CONFIG_GLOBAL } = write_file( $repo, '.git/global-config', "[remote \"origin\"]\n\tprune = true\n" );
+
+    git_in( $repo, 'remote', 'add', $_, "/nowhere/$_" ) for @$remotes;
+
+    my ( $listed ) = git_in( $repo, 'remote' );
+
+    like $listed, qr/^origin$/m, 'git remote lists origin';
+
+    my ( $out, $err, $status ) = capture_in( $repo->{ base }, $repo->{ env }, '/bin/sh', $setup, $repo->{ root } );
+
+    is $status >> 8, 0, 'setup succeeds'
+      or diag "$out$err";
+
+    my ( $config ) = git_in( $repo, qw( config --local --get-regexp ), '^remote[.].*[.](push|fetch)$' );
+
+    is_deeply [ grep { ! m{refs/heads} } split /\n/, $config ], $expected,
+      'with ' . @$remotes . ' real remotes, origin is not configured';
+
+  } ## end for my $case ( [ [...]])
+};
+
 for my $remotes ( [], [qw( alpha beta )] ) {
 
   subtest 'no origin and ' . @$remotes . ' other remotes: nothing is guessed' => sub {

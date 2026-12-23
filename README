@@ -296,7 +296,7 @@ own, the two have diverged, and push and fetch both reject
 the remote's notes into a ref of their own, merge them with `git notes
 merge`, and push. Do not merge with the `union` or `cat_sort_uniq`
 strategies, which leave a note that is not valid JSON. The commands, and
-how to settle conflicts, are in the second half of
+how to settle conflicts, are under the same heading in
 `docs/updating-and-recovery.md` (linked above).
 
 Access times are best-effort

@@ -1,14 +1,15 @@
 # Updating an install and recovering diverged notes
 
-Two procedures for a repository that already has gitperms installed:
+This page has two procedures for a repository that already has gitperms
+installed:
 
 - [Updating an earlier install](#updating-an-earlier-install), when you move
   to a newer gitperms.
 - [When push or fetch refuses the notes][refused], when your notes and the
   remote's have diverged.
 
-Installing for the first time, and what gitperms does day to day, are in the
-[`README`][readme]. Run every command on this page from the top level of the
+The [`README`][readme] covers installing for the first time and what gitperms
+does day to day. Run every command on this page from the top level of the
 main checkout of the repository you track, not from a linked worktree. Where
 a command says `/path/to/gitperms`, use the path of your gitperms clone.
 
@@ -63,7 +64,8 @@ chmod 0755 "$hooks"/post-commit "$hooks"/post-checkout \
    "$hooks"/post-rewrite .git/hooks/handle_metadata
 ```
 
-Run the comparison again; it should print nothing.
+Run the comparison again; it should print nothing, except for any hooks you
+merged by hand.
 
 ### Step 2: the remote settings
 
@@ -79,8 +81,9 @@ git config --get-all remote.origin.fetch
 ```
 
 Replace the old settings. The first command removes every push line for
-`origin`, so add back any of your own that you want to keep. The second
-removes only the old tag and notes fetch lines and keeps git's own:
+`origin`, so first copy any of your own that you want to keep from the output
+above, and add them back afterwards. The second removes only the old tag and
+notes fetch lines and keeps git's own:
 
 ```sh
 git config --unset-all remote.origin.push
@@ -102,7 +105,7 @@ first)", fetch says "rejected ... (non-fast-forward)", and both exit 1.
 Nothing is overwritten; you merge them.
 
 Fetch the remote notes into a ref of their own (the empty `--refmap=` stops
-git also trying the refused update), then merge:
+git from also trying the refused update), then merge:
 
 ```sh
 git fetch --refmap= origin refs/notes/gitperms:refs/notes/gitperms-origin
@@ -111,8 +114,9 @@ git notes --ref=gitperms merge refs/notes/gitperms-origin
 
 If the two sides noted different commits, the merge finishes on its own; go to
 [Clean up and push](#clean-up-and-push). If both noted the same commit, it
-stops with a conflict for each such commit. Either settle every conflict the
-same way, or resolve each one by hand.
+stops with a conflict for each such commit. Either
+[settle every conflict the same way](#settle-every-conflict-the-same-way), or
+[resolve each one by hand](#resolve-by-hand).
 
 ### Settle every conflict the same way
 
@@ -133,6 +137,13 @@ git notes --ref=gitperms merge -s ours refs/notes/gitperms-origin
 git notes --ref=gitperms merge -s theirs refs/notes/gitperms-origin
 ```
 
+Do not use the `union` or `cat_sort_uniq` strategies, and do not set
+`notes.mergeStrategy` to either. They join the two notes line by line, which
+is fine for text and wrong for a JSON note: the result is not valid JSON, and
+every checkout of that commit then fails to restore anything.
+
+Then go to [Clean up and push](#clean-up-and-push).
+
 ### Resolve by hand
 
 Edit each file git names under `.git/NOTES_MERGE_WORKTREE` into one valid JSON
@@ -150,13 +161,6 @@ Whichever way the merge finished, delete the extra ref and push:
 git update-ref -d refs/notes/gitperms-origin
 git push
 ```
-
-### Strategies to avoid
-
-Do not use the `union` or `cat_sort_uniq` strategies, and do not set
-`notes.mergeStrategy` to either. They join the two notes line by line, which
-is fine for text and wrong for a JSON note: the result is not valid JSON, and
-every checkout of that commit then fails to restore anything.
 
 [readme]: ../README
 [refused]: #when-push-or-fetch-refuses-the-notes

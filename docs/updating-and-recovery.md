@@ -48,8 +48,9 @@ If it prints anything, update. Four differences matter most:
   being restored, turn on `gitperms.restorePrivileged` in each clone; see
   [The privileged fields][privileged].
 - **A `handle_metadata` from `v0.1.1` or earlier** leaves a file alone when
-  its mode stops you reading it, and loses a mode you set at a rebase's `edit`
-  stop if a later fixup rewrites the file. Newer versions handle both.
+  its mode stops you reading it, loses a mode you set at a rebase's `edit`
+  stop if a later fixup rewrites the file, and writes no notes for the commits
+  that `git rebase --apply` makes. Newer versions handle all three.
 
 Copy in all four hooks (`post-merge` is a link to `post-checkout`) and the
 tool. The hooks go in the directory git runs hooks from, which is `.git/hooks`

@@ -305,7 +305,7 @@ SKIP: {
 
   };
 
-  subtest 'no note on the new commit: none is invented' => sub {
+  subtest 'no note on the new commit outside rebase --apply: none is invented' => sub {
 
     my ( $repo, $old, $new ) = $setup_pair->();
 
@@ -317,6 +317,65 @@ SKIP: {
     like $result->{ stderr }, qr/has no note/, 'says why it did nothing';
 
     ok ! defined $note_of->( $repo, $new ), 'the new commit still has no note';
+
+    # The file `git am` keeps in its state directory while it runs; an amend
+    # can happen during that time.
+    write_file( $repo, '.git/rebase-apply/applying', q{} );
+
+    for my $command ( qw( amend rebase ) ) {
+
+      $rewrite->( $repo, $command, "$old $new\n" );
+
+      ok ! defined $note_of->( $repo, $new ), "nor does it after $command during a git am";
+
+    }
+
+    # An amend during rebase --apply runs post-commit like any other.
+    write_file( $repo, '.git/rebase-apply/rebasing', q{} );
+
+    $rewrite->( $repo, 'amend', "$old $new\n" );
+
+    ok ! defined $note_of->( $repo, $new ), 'nor after an amend during rebase --apply';
+
+  };
+
+  subtest 'no note on the new commit during rebase --apply: unchanged paths carry' => sub {
+
+    my ( $repo, $old, $new ) = $setup_pair->();
+
+    my ( $blob ) = git_in( $repo, 'rev-parse', 'HEAD:plain' );
+    chomp $blob;
+
+    my $note = { $blob => { 1 => record( '0600', 'plain' ) }, gone => { 2 => record( '0600', 'elsewhere' ) } };
+
+    $add_note->( $repo, $old, JSON::PP->new->encode( $note ) );
+
+    write_file( $repo, '.git/rebase-apply/rebasing', q{} );
+
+    my $result = $rewrite->( $repo, 'rebase', "$old $new\n" );
+
+    is $result->{ exit },   0,   'exits 0';
+    is $result->{ stderr }, q{}, 'and warns about nothing';
+
+    is_deeply modes( JSON::PP->new->decode( $note_of->( $repo, $new ) || '{}' ) ), { plain => '0600' },
+      'the new commit records the path both commits hold, and no other';
+
+  };
+
+  subtest 'a broken note on the new commit during rebase --apply is left alone' => sub {
+
+    my ( $repo, $old, $new ) = $setup_pair->();
+
+    $add_note->( $repo, $old, $note_json->( '0600', 'x' ) );
+    $add_note->( $repo, $new, "{ broken\n" );
+
+    write_file( $repo, '.git/rebase-apply/rebasing', q{} );
+
+    my $result = $rewrite->( $repo, 'rebase', "$old $new\n" );
+
+    like $result->{ stderr }, qr/Not merging/, 'says it did not merge';
+
+    is $note_of->( $repo, $new ), "{ broken\n", 'the note is untouched';
 
   };
 

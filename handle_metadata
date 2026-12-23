@@ -1340,6 +1340,10 @@ sub tree_entries {
 #
 # Nothing is written unless both notes are usable: a fresh note that is
 # missing or broken is not ours to replace with a fragment of the old one.
+#
+# `git rebase --apply` is the exception. It commits without running
+# post-commit, so a note missing there is the rebase's own doing, and one made
+# from the note of the new commit's parent stands in for it.
 
 sub rewrite_notes {
 
@@ -1353,7 +1357,19 @@ sub rewrite_notes {
   record_amends( @valid ) if $command eq 'amend';
 
   my @amends    = $command eq 'rebase' ? read_amends() : ();
+  my $applying  = $command eq 'rebase' && defined apply_state_dir();
   my %originals = map { $_->[0] => 1 } @valid;
+
+  if ( $applying ) {
+
+    # The commit that an amend at a stop replaced had just been checked out,
+    # like an original commit git fast-forwarded to, so it counts as an
+    # original too.
+    $originals{ $_->[1] } = 1 for @valid;
+
+    @valid = map { with_amends( $_, \@amends ) } @valid;
+
+  }
 
   my %rewritten;  # the new commits of the pairs already seen
 
@@ -1386,10 +1402,15 @@ sub rewrite_notes {
 
     my ( $fresh_note, $fresh_problem ) = read_note( $new );
 
+    my $stand_in = $applying && ! defined $fresh_note && ! defined $fresh_problem;
+
+    $fresh_note = note_from_parent( $new )
+      if $stand_in;
+
     if ( ! defined $fresh_note ) {
 
-      # No note on the new commit is ordinary too: `git rebase --apply` runs
-      # no post-commit hook. One that cannot be used is a failure.
+      # No note on the new commit is ordinary too: post-commit may not be
+      # installed. One that cannot be used is a failure.
       warn sprintf "Not merging the note of %s into %s: %s\n", $old, $new, $fresh_problem // 'it has no note'
         if defined $fresh_problem || ! defined $quiet;
 
@@ -1408,13 +1429,61 @@ sub rewrite_notes {
       if $parent_rewritten;
 
     write_note( $new, $merged, 1 )
-      if $carried || $kept;
+      if $carried || $kept || ( $stand_in && %$merged );
 
   } ## end for my $pair ( @valid)
 
   return;
 
 } ## end sub rewrite_notes
+
+# Returns the pair git reported, then a pair from the same old commit to each
+# amend of its new commit made at a stop, an amend of an amend included. The
+# default backend reports the commit the amend made; `git rebase --apply`
+# reports only the commit it replaced.
+
+sub with_amends {
+
+  my ( $pair, $amends ) = @_;
+
+  my ( $old, $at ) = @$pair;
+
+  my @pairs = ( $pair );
+
+  for my $amend ( @$amends ) {
+
+    next if $amend->[0] ne $at || $amend->[1] eq $at;
+
+    $at = $amend->[1];
+
+    push @pairs, [ $old, $at ];
+
+  }
+
+  return @pairs;
+
+} ## end sub with_amends
+
+# The records of the parent's note that are true of $commit as well: those
+# whose every path $commit left alone. That is what post-commit would have
+# found on disk for them. A path $commit changed is left out, because nothing
+# says what its mode was.
+
+sub note_from_parent {
+
+  my ( $commit ) = @_;
+
+  my $parent = parent_of( $commit );
+
+  my ( $parent_note ) = defined $parent ? read_note( $parent ) : ();
+
+  return {} if ! $parent_note;
+
+  my ( $note ) = merge_notes( 'rebase', $parent_note, {}, tree_entries( $parent ), tree_entries( $commit ) );
+
+  return $note;
+
+}
 
 # An amend that changes no content and no message within the same second
 # gives back the very commit it replaced, note and all, and so does undoing a
@@ -1460,15 +1529,28 @@ sub parent_of {
 
 }
 
-# Where an interactive rebase in progress keeps its state, or undef when none
-# is. git removes the directory when the rebase ends or is aborted, so what is
-# kept in it cannot outlive the rebase it belongs to.
+# Where a rebase in progress keeps its state, or undef when none is. git
+# removes the directory when the rebase ends or is aborted, so what is kept in
+# it cannot outlive the rebase it belongs to.
 
 sub rebase_state_dir {
 
   my ( $out, undef, $syserr ) = run_cmd( qw( git rev-parse --git-path rebase-merge ) );
 
-  return if $syserr || ! -d $out;
+  return $out if ! $syserr && -d $out;
+
+  return apply_state_dir();
+
+}
+
+# The same for `git rebase --apply` alone. `git am` uses rebase-apply too, but
+# without the file named `rebasing` in it.
+
+sub apply_state_dir {
+
+  my ( $out, undef, $syserr ) = run_cmd( qw( git rev-parse --git-path rebase-apply ) );
+
+  return if $syserr || ! -e File::Spec->catfile( $out, 'rebasing' );
 
   return $out;
 

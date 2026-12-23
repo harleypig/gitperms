@@ -153,7 +153,7 @@ subtest '--quiet says nothing of a missing note' => sub {
 
 };
 
-subtest 'git rebase --apply, which writes no notes, is silent' => sub {
+subtest 'git rebase --apply is silent' => sub {
 
   my ( $repo ) = linked_worktree();
 
@@ -171,7 +171,7 @@ subtest 'git rebase --apply, which writes no notes, is silent' => sub {
 
   is $status >> 8, 0, 'the rebase succeeded';
 
-  ok ! defined note_for_head( $repo ), 'the rebased commit has no note';
+  ok defined note_for_head( $repo ), 'the rebased commit has a note';
 
   is "$out$err", q{}, 'and no hook says anything';
 

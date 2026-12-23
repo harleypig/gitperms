@@ -68,10 +68,10 @@ required check. Three things follow:
 - **Apply an edited record before merging it.** A pull request that edits a
   record is red until that record is live. So agree the change on the pull
   request, apply it as below, re-run the check, and merge once it is green.
-- **CI does not compare `bypass_actors`.** GitHub returns that field only to
-  a caller with write access to the ruleset, which the job's token does not
-  have, so its log says the field was not compared. A bypass added to a live
-  ruleset shows only when an administrator runs the script:
+- **CI does not compare `bypass_actors`.** GitHub returns that field only to a
+  caller with write access to the ruleset, which the job's token does not
+  have, so the job's log says the field was not compared. A bypass added to a
+  live ruleset shows only when an administrator runs the script:
 
   ```bash
   .github/rulesets/check-live.sh harleypig/gitperms
@@ -122,15 +122,16 @@ gh api repos/harleypig/gitperms/rulesets/20078758 \
 
 Release tags are protected server-side by the **Protect Release Tags**
 ruleset, beside the branch one. The applied JSON at
-[`.github/rulesets/protect-tags.json`][tag-ruleset] is the record of *what*
-is enforced. The `ruleset-drift` check covers it too, with the same gap and
-the same order for a change (*Branch protection*, above).
+[`.github/rulesets/protect-tags.json`][tag-ruleset] is the record of *what* is
+enforced. The `ruleset-drift` check covers it too. As with the branch ruleset,
+CI does not compare `bypass_actors`, and an edited record is applied before it
+is merged (*Branch protection*, above).
 
 **Why it exists.** A tag here is a distribution artifact. People install by
 checking out a release tag and running its `setup`, which copies that tag's
-`handle_metadata` and hooks into their repository. A tag deleted or moved
-would change what a pinned install gets, with nothing to show that it changed.
-Support for installing through the pre-commit framework is planned
+`handle_metadata` and hooks into their repository. Deleting or moving a tag
+would change what an install pinned to it gets, with nothing to show the
+change. Support for installing through the pre-commit framework is planned
 ([#72][i72]), and its users would pin `rev:` to a tag in the same way. The
 ruleset turns *a pushed tag is never moved* (`CONVENTIONS.md` *Versioning &
 tagging*) from a convention into a refusal.
@@ -209,23 +210,23 @@ means the same as that line.
 ## Deferred work — decided, tracked, not forgotten
 
 Each row is a deliberate deferral: the decision and its precondition are
-recorded here, and the tracked issue carries the full reasoning and the
-acceptance criteria.
+recorded here. Where a row names an issue, that issue carries the full
+reasoning and the acceptance criteria.
 
 | Deferred | Precondition | Tracked |
 |----------|--------------|---------|
-| A `perltidy` hook | Reformatting, in the same change, every file that does not match `.perltidyrc`, both the test files and the modules under `t/lib/`; otherwise the hook fails on its first run. | [#47][i47] |
+| A `perltidy` hook | Reformatting, in the same change, every test file and every module under `t/lib/` that does not match `.perltidyrc`; otherwise the hook fails on its first run. | [#47][i47] |
 | A `shellcheck` hook | Settling what shellcheck still reports, in the same change, for the same reason. `setup` and the git hooks are clean. The rest are info-level notes: SC2329 on the tier functions `run-tests` calls by a built name, and on the tier 2 and tier 3 runners' functions, whose calls stay commented out until those tiers have tests; and SC2086 on an unquoted `return` in `t/tier2/run.sh`. Each needs a fix or a disable carrying its reason. | [#47][i47] |
-| The fixing hooks (trailing whitespace, end of file) | A second hook that rewrites files, `perltidy` in its fixing form being the likely one. See below. | This row |
+| The fixing hooks (trailing whitespace, end of file) | Adopting another hook that rewrites files, most likely `perltidy` in its fixing form. See below. | No issue; recorded here. |
 
 **Why the fixing hooks wait.** They can only rewrite files, and
 `.pre-commit-config.yaml` is check-only, so they need a fix configuration of
-their own. Neither a commit nor CI would run that file, so for these two
-alone it would be one more set of pins to keep current that nothing uses.
-The Markdown lint already refuses a bad end of file in the documents, and
-trailing spaces other than a two-space line break. When a hook that rewrites
-files is adopted, create the fix configuration for it and put these two in
-the same file.
+their own. Neither a commit nor CI would use that configuration, so for these
+two hooks alone it would be one more set of unused pins to keep current. In
+the documents, the Markdown lint already refuses a bad end of file and any
+trailing spaces other than a two-space line break. When another hook that
+rewrites files is adopted, create the fix configuration for it and put these
+two in the same file.
 
 **Rejected, not deferred: the merge-finalization sentinel** (operator,
 2026-12-06, [#11][i11], [#33][i33]). It guards a planning document's

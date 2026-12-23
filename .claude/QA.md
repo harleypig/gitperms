@@ -5,18 +5,19 @@ command behind each one that runs. The test suite's own layout and policy
 are in [`TESTS.md`][tests]; this file says which checks exist and which do
 not.
 
-Status vocabulary: **Active** (in place, with the command that runs it or the
-mechanism that enforces it named), **Planned** (a decision to build it, linked
-to its issue), **Off** (deliberately not done, with the reason), **N/A** (does
-not apply to a command-line tool run from git hooks), **Missing** (applies,
-nothing checks it, and nobody has decided whether to build it). A dimension
-listing more than one status has parts that differ, and each part says which.
+Status vocabulary: **Active** (in place; the entry names the command that runs
+it or the mechanism that enforces it), **Planned** (a decision to build it,
+linked to its issue), **Off** (deliberately not done, with the reason),
+**N/A** (does not apply to a command-line tool run from git hooks),
+**Missing** (applies, nothing checks it, and nobody has decided whether to
+build it). A dimension listing more than one status has parts that differ, and
+each part says which.
 
 `./run-tests 1`, `./t/perlcritic.sh`, the dependency guard, the complexity
 run, the pre-commit hooks and `.github/rulesets/check-live.sh` were run on
 2026-12-23 against `master` at 2f7cb48, and passed unless the entry says
-otherwise. The `workflow-lint` workflow was not run by hand; its latest runs
-on GitHub passed.
+otherwise. The `workflow-lint` workflow was not run by hand; its latest run on
+`master`, read on 2026-12-23, passed.
 
 ## The checks that are never skipped
 
@@ -27,10 +28,9 @@ Together these take about a minute, so no hurry justifies dropping them:
 ./t/perlcritic.sh      # perlcritic, differential against the baseline
 ```
 
-Tier 1's time is measured, not guessed: across the 32 successful CI runs of
-2026-12-23, its step took 30 to 72 seconds, with a median of 46. To measure
-it again, read the step's start and end times from a run with
-`gh run view <id> --json jobs`.
+Across the 32 successful CI runs of 2026-12-23, tier 1's step took 30 to 72
+seconds, with a median of 46. To measure it again, read the step's start and
+end times from a run with `gh run view <id> --json jobs`.
 
 `t/perlcritic.sh` needs `perlcritic` on `PATH`, or `PERLCRITIC` naming a
 wrapper. CI's wrapper runs the digest-pinned `perl-tools` image; running the
@@ -47,9 +47,10 @@ gitleaks scan. They run in two places:
 - **In CI**, over every tracked file, as the `pre-commit` job. It skips
   `no-commit-to-branch`, which would fail on `master` itself.
 
-Two hooks need a flag to check anything outside a local commit.
-`check-merge-conflict` otherwise looks only while a merge or rebase is in
-progress, and `check-added-large-files` only at newly staged files.
+Two hooks are configured with a flag so that they also check something outside
+a local commit. Without `--assume-in-merge`, `check-merge-conflict` looks only
+while a merge or rebase is in progress; without `--enforce-all`,
+`check-added-large-files` looks only at newly staged files.
 
 To run the hooks by hand:
 
@@ -78,7 +79,7 @@ pre-commit run --all-files
 - **GitHub Actions workflows: Active.** The `workflow-lint` workflow runs
   actionlint and zizmor when a workflow, the Dependabot configuration or
   either tool's image pin changes, and once a week. zizmor runs online; see
-  *Security*, below, for what that adds. It backs no required check.
+  *Security*, below, for what that adds. The workflow backs no required check.
 - **Markdown: Active.** The `markdownlint-docker` pre-commit hook checks every
   tracked Markdown file against `.markdownlint.json`:
 
@@ -121,10 +122,10 @@ whether to gate them.
 
   The images the workflows name are pinned by digest, the actions by commit,
   and the pre-commit release by hash. Dependabot proposes updates to all
-  three: each image is named in a one-line Dockerfile under `.github/`, where
-  Dependabot can read it. The hooks in `.pre-commit-config.yaml` are pinned by
-  tag, and `pre-commit autoupdate` refreshes all of them but gitleaks, whose
-  image tag is edited by hand.
+  three. For the images, each is named in a one-line Dockerfile under
+  `.github/`, where Dependabot can read it. The hooks in
+  `.pre-commit-config.yaml` are pinned by tag, and `pre-commit autoupdate`
+  refreshes all of them but gitleaks, whose image tag is edited by hand.
 - **Known-vulnerable actions: Active.** Dependabot raises no alert for an
   action pinned to a commit, so zizmor's online audit in `workflow-lint` is
   what reports one. It runs weekly as well as on change, because an advisory
@@ -192,10 +193,10 @@ tool, and tier 1 tests it as such.
   it and `setup` parse.
 - **Install: Active.** `setup` installing the hooks and the git
   configuration is exercised by tier 1.
-- **Upgrade: Planned, [#66][i66].** Updating an install is a procedure done
-  by hand, on `docs/updating-and-recovery.md`, because `setup` refuses once
+- **Upgrade: Planned, [#66][i66].** Updating an install is a manual procedure,
+  described in `docs/updating-and-recovery.md`, because `setup` refuses once
   the hooks exist. Nothing runs that procedure's commands yet; the issue
-  tracks a tier 1 test that does. There is no upgrade path from the legacy
+  tracks a tier 1 test that will. There is no upgrade path from the legacy
   code and none is intended (see [`CONVENTIONS.md`][conv] *No
   backward-compatibility obligation*).
 - **Uninstall: Missing.** No uninstall path exists, and none has been
@@ -217,9 +218,8 @@ Together they are the user documentation.
 - **Pull request: Active.** The **Protect Master Branch** ruleset enforces
   it: every change to `master` goes through a pull request, squash-merged,
   with its threads resolved and the required checks passing.
-- **Required approval: Off.** The ruleset asks for zero approvals. This
-  repository has one maintainer, and GitHub does not let an author approve
-  their own pull request, so requiring one would block every merge. Nothing
+- **Required approval: Off.** The ruleset requires no approving review, and
+  GitHub does not let an author approve their own pull request. Nothing
   enforces that a review took place.
 
 ### 15. CI — Active
@@ -253,10 +253,11 @@ the set of violations *changes* against `t/perlcritic.baseline`.
 current code: run directly on 2026-12-23, it exits 2 on
 `Variables::RequireLocalizedPunctuationVars` in `handle_metadata`. Those hits
 are deliberate. `$ENV{GIT_DIR}` and `$ENV{GIT_WORK_TREE}` are set for the
-process and every git child it spawns, and `$!` is cleared for the caller to
-read, so localising any of them would defeat the point. A check that is red
-from day one either wedges the branch ruleset once it is required or teaches
-everyone to ignore it.
+process and every git child it spawns. `$!` is set to 0 where a file is
+skipped without a system error, so that the caller's warning does not quote an
+unrelated earlier one. Localising any of them would undo the assignment before
+it is used. A check that is red from day one either wedges the branch ruleset
+once it is required or teaches everyone to ignore it.
 
 **How the differential gate works.** `t/perlcritic.sh` reduces each
 violation to `<file> <policy>`, sorted and deduplicated, and compares the

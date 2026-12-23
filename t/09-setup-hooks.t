@@ -347,4 +347,49 @@ subtest 'setup refuses a core.hooksPath outside the work tree' => sub {
 
 };
 
+subtest 'setup warns when core.hooksPath is a tracked directory' => sub {
+
+  my $repo = new_repo();
+
+  # The leading dash is a legal name that cp, ln and chmod would read as an
+  # option.
+  write_file( $repo, '-hooks/README', "hooks\n" );
+  git_in( $repo, 'add', '--', '-hooks/README' );
+  git_in( $repo, 'commit', '--quiet', '-m', 'hooks' );
+  git_in( $repo, 'config', 'core.hooksPath', '-hooks' );
+
+  my ( $out, $err, $exit ) = run_setup( $repo, $repo->{ base }, $repo->{ root } );
+
+  is $exit, 0, 'setup still succeeds'
+    or diag "$out$err";
+
+  like $err, qr/Warning: -hooks holds files git tracks/, 'and says the hooks can be committed';
+
+  # Commit them and clone: the warning says what that clone then meets.
+  git_in( $repo, 'add', '--all', '.' );
+  git_in( $repo, 'commit', '--quiet', '-m', 'commit the hooks' );
+
+  my $root = File::Spec->catdir( $repo->{ base }, 'clone' );
+
+  git_in( $repo, 'clone', '--quiet', $repo->{ root }, $root );
+  git_in( $repo, '-C', $root, 'config', 'core.hooksPath', '-hooks' );
+
+  my ( undef, undef, $clone_exit ) = run_setup( $repo, $repo->{ base }, $root );
+
+  isnt $clone_exit, 0, 'setup refuses a clone that has the committed hooks';
+
+  like $err, qr/setup refuses to run.*handle_metadata is copied/s, 'as the warning says, with the way out';
+
+  for my $name ( qw( post-commit post-checkout post-merge post-rewrite ) ) {
+    ok -x File::Spec->catfile( $repo->{ root }, '-hooks', $name ), "$name is installed";
+  }
+
+  my $plain = new_repo();
+
+  ( undef, $err ) = run_setup( $plain, $plain->{ base }, $plain->{ root } );
+
+  is $err, q{}, 'no warning for the ordinary .git/hooks';
+
+};
+
 done_testing();

@@ -129,7 +129,7 @@ ok -x $script, 'handle_metadata is executable';
       get_metadata_from_system set_metadata_in_system
       set_note get_note
       chown_file chmod_file touch_file extnd_attr restor_ctx
-      make_special_file get_file_flags set_file_flags read_flags
+      get_file_flags set_file_flags read_flags
     );
 
     my @missing = grep { !$pkg->can( $_ ) } @expected;

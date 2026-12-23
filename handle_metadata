@@ -22,7 +22,6 @@ use IO::Select ();
 use IPC::Open3 'open3';
 use JSON::PP ();
 use Symbol 'gensym';
-use POSIX 'mkfifo';
 
 our $NOTE_NS = 'gitperms';  # What namespace are we using for notes?
 
@@ -50,7 +49,8 @@ our $PRIVILEGED_KEY = 'gitperms.restorePrivileged';
 
 use constant O_PATH_FLAG => $^O eq 'linux' && $Config{ archname } !~ /alpha|parisc|hppa|sparc/ ? 010000000 : 0;
 
-# The exit status of a --set that refuses its note, whatever the reason.
+# The exit status of a --set that refuses its note, whatever the reason, and
+# of a --save that will not replace one.
 
 use constant EXIT_REFUSED => 1;
 
@@ -230,9 +230,9 @@ while ( defined( my $entry = shift @ignore ) ) {
 if ( defined $save ) {
 
   # Said whatever --quiet asks: a note that was not written is not noise.
-  die "HEAD already has a $NOTE_NS note; not replacing it.\n\n"
-    . "To replace it with the work tree's current permissions:\n\n"
-    . sprintf( "  %s --save --force\n", self_command() )
+  refuse( "HEAD already has a $NOTE_NS note; not replacing it.\n\n"
+      . "To replace it with the work tree's current permissions:\n\n"
+      . sprintf( "  %s --save --force\n", self_command() ) )
     if ! defined $force && has_note( 'HEAD' );
 
   get_metadata_from_system();
@@ -378,9 +378,10 @@ sub split_ls_tree {
 #
 # hash-object applies the same filters git would, so a repository using
 # clean/smudge or end-of-line conversion is compared on the same terms git
-# compares it. Anything that cannot be hashed (a path not in HEAD, an
-# unreadable file, a symlink, whose blob is its target text rather than the
-# content hash-object reads) answers no, which leaves the file ignored.
+# compares it. A file only its mode makes unreadable is left to
+# hidden_by_mode. Anything else that cannot be hashed (a path not in HEAD, a
+# symlink, whose blob is its target text rather than the content hash-object
+# reads) answers no, which leaves the file ignored.
 
 sub content_matches_head {
 
@@ -391,12 +392,44 @@ sub content_matches_head {
 
   my ( $sha, undef, $syserr ) = run_cmd( qw( git hash-object -- ), $file );
 
-  return 0
+  return hidden_by_mode( $file, $head_sha )
     if $syserr;
 
   return $sha eq $head_sha;
 
 }
+
+# Whether $file is a file of the user's own that only its mode keeps from
+# being read. git reports such a file as modified whatever it holds, and its
+# content cannot be read to check: a size other than HEAD's is taken for an
+# edit, and otherwise the mode is taken for the damage. Another owner's file
+# is left out, since only root could change its mode.
+
+sub hidden_by_mode {
+
+  my ( $file, $head_sha ) = @_;
+
+  my $st = lstat $file
+    or return 0;
+
+  return 0
+    if ! S_ISREG( $st->mode ) || $st->uid != $>;
+
+  if ( sysopen my $fh, $file, O_RDONLY | O_NOFOLLOW ) {
+
+    close $fh;
+    return 0;
+
+  }
+
+  return 0
+    if ! $!{ EACCES };
+
+  my $size = blob_size( $head_sha );
+
+  return defined $size && $size == $st->size;
+
+} ## end sub hidden_by_mode
 
 # Whether SELinux is enforcing, which is the only reason to restore a file's
 # security context afterwards. The kernel answers with a single character in
@@ -813,10 +846,10 @@ sub printable {
 
 } ## end sub printable
 
-# The largest note to read, in bytes: gitperms.maxNoteBytes when the local
-# config sets it to a positive integer (git's k, m and g suffixes work),
-# NOTE_MAX_BYTES otherwise. Zero or a negative value is not a way to turn
-# the limit off: it is reported, like a value git cannot read, and the
+# The largest note to read, in bytes: gitperms.maxNoteBytes when git config,
+# in any scope, sets it to a positive integer (git's k, m and g suffixes
+# work), NOTE_MAX_BYTES otherwise. Zero or a negative value is not a way to
+# turn the limit off: it is reported, like a value git cannot read, and the
 # default used. Read once a run, so a bad value is reported once.
 
 sub note_max_bytes {
@@ -1319,7 +1352,8 @@ sub rewrite_notes {
   # commit's record back over it.
   record_amends( @valid ) if $command eq 'amend';
 
-  my $amends = $command eq 'rebase' ? read_amends() : {};
+  my @amends    = $command eq 'rebase' ? read_amends() : ();
+  my %originals = map { $_->[0] => 1 } @valid;
 
   my %rewritten;  # the new commits of the pairs already seen
 
@@ -1354,14 +1388,19 @@ sub rewrite_notes {
 
     if ( ! defined $fresh_note ) {
 
-      warn sprintf "Not merging the note of %s into %s: %s\n", $old, $new, $fresh_problem // 'it has no note';
+      # No note on the new commit is ordinary too: `git rebase --apply` runs
+      # no post-commit hook. One that cannot be used is a failure.
+      warn sprintf "Not merging the note of %s into %s: %s\n", $old, $new, $fresh_problem // 'it has no note'
+        if defined $fresh_problem || ! defined $quiet;
+
       next;
 
     }
 
     my ( $old_tree, $new_tree ) = ( tree_entries( $old ), tree_entries( $new ) );
 
-    my $keep = $command eq 'rebase' ? amended_names( $new, $fresh_note, $new_tree, $amends ) : {};
+    my $keep = changed_by_hand( $new, \@amends, \%originals );
+    my $kept = keep_by_hand( $fresh_note, $keep );
 
     my ( $merged, $carried ) = merge_notes( $command, $old_note, $fresh_note, $old_tree, $new_tree, $keep );
 
@@ -1369,7 +1408,7 @@ sub rewrite_notes {
       if $parent_rewritten;
 
     write_note( $new, $merged, 1 )
-      if $carried;
+      if $carried || $kept;
 
   } ## end for my $pair ( @valid)
 
@@ -1378,10 +1417,11 @@ sub rewrite_notes {
 } ## end sub rewrite_notes
 
 # An amend that changes no content and no message within the same second
-# gives back the very commit it replaced, so post-commit found that commit's
-# note already in place and left it. An amend writes no file, so the work
-# tree is what the user means to record now; the old note still fills in a
-# path that is mid-edit, as it does for any amend. $commit is HEAD.
+# gives back the very commit it replaced, note and all, and so does undoing a
+# commit with `git reset` and making it again, which post-commit hands over
+# as an amend. Neither writes a file, so the work tree is what the user means
+# to record now; the old note still fills in a path that is mid-edit, as it
+# does for any amend. $commit is HEAD.
 
 sub resave_note {
 
@@ -1446,7 +1486,8 @@ sub amends_file {
 }
 
 # Append the amend's pairs to the rebase's record of amends, when a rebase is
-# in progress.
+# in progress, each marked with who made it. git keeps current-fixups only
+# while it is applying a chain of fixups, whose commits are amends of its own.
 
 sub record_amends {
 
@@ -1455,9 +1496,11 @@ sub record_amends {
   my $file = amends_file()
     or return;
 
+  my $by = -e File::Spec->catfile( rebase_state_dir(), 'current-fixups' ) ? 'fixup' : 'hand';
+
   if ( open my $fh, '>>', $file ) {
 
-    print { $fh } "@$_\n" for @pairs;
+    print { $fh } "@$_ $by\n" for @pairs;
 
     close $fh
       or warn "Unable to record the amend in $file: $!\n";
@@ -1472,33 +1515,33 @@ sub record_amends {
 
 } ## end sub record_amends
 
-# The amends made during the rebase in progress: new commit -> the commit it
-# amended.
+# The amends made during the rebase in progress, oldest first, each as
+# [ the commit amended, the commit that replaced it, 'fixup' or 'hand' ].
 
 sub read_amends {
 
   my $file = amends_file();
 
-  return {} if ! defined $file || ! -e $file;
+  return if ! defined $file || ! -e $file;
 
   open my $fh, '<', $file
-    or do { warn "Unable to read the amends in $file: $!\n"; return {} };
+    or do { warn "Unable to read the amends in $file: $!\n"; return };
 
-  my %amended;
+  my @amends;
 
   while ( my $line = <$fh> ) {
 
-    my ( $old, $new ) = $line =~ /\A([[:xdigit:]]+) ([[:xdigit:]]+)/
+    my ( $old, $new, $by ) = $line =~ /\A([[:xdigit:]]+) ([[:xdigit:]]+)(?: (fixup|hand))?$/
       or next;
 
-    $amended{ $new } = $old;
+    push @amends, [ $old, $new, $by // 'hand' ];
 
   }
 
   close $fh
     or warn "Unable to read the amends in $file: $!\n";
 
-  return \%amended;
+  return @amends;
 
 } ## end sub read_amends
 
@@ -1531,47 +1574,109 @@ sub records_by_name {
 
 }
 
-# The names whose record was changed by an amend made during the rebase, and
-# so must keep the fresh record. $new was amended when the record of amends
-# leads back from it; the commit at the start of that chain is the one the
-# rebase made, and a name it holds with the same mode and object whose record
-# differs is a change made by hand at the stop. An amend git makes itself,
-# applying a fixup, writes no file it does not change, so it marks nothing.
+# name -> record, for every path whose recorded facts were changed by hand in
+# an amend made during the rebase, on the way to $new. The record of amends is
+# followed back from $new, and the last change by hand to a path wins. An
+# amend git makes itself, applying a fixup, rewrites the files it changes at
+# the modes a checkout gives, so a difference it leaves is nobody's choice.
+#
+# $originals holds the commits the rebase was asked to rewrite. When the
+# rebase fast-forwarded to one and stopped there, its note is the original
+# one while the files have just been checked out, so a path at the mode a
+# checkout gives was not changed by hand either.
 
-sub amended_names {
+sub changed_by_hand {
 
-  my ( $new, $fresh, $new_tree, $amends ) = @_;
+  my ( $new, $amends, $originals ) = @_;
 
-  my ( $first, %seen ) = ( $new );
+  my @steps;
 
-  $first = $amends->{ $first } while exists $amends->{ $first } && ! $seen{ $first }++;
+  my $at = $new;
 
-  return {} if $first eq $new;
+  for my $step ( reverse @$amends ) {
 
-  my ( $made ) = read_note( $first );
+    next if $step->[1] ne $at || $step->[0] eq $at;
 
-  return {} if ! $made;
+    unshift @steps, $step;
 
-  my $made_tree = tree_entries( $first );
-  my $before    = records_by_name( $made );
-  my $after     = records_by_name( $fresh );
-
-  my %keep;
-
-  for my $name ( keys %$after ) { ## no critic qw( References::ProhibitDoubleSigils )
-
-    next if ! $before->{ $name } || ! defined $made_tree->{ $name } || ! defined $new_tree->{ $name };
-
-    next if $made_tree->{ $name } ne $new_tree->{ $name };
-
-    $keep{ $name } = 1
-      if record_facts( $before->{ $name } ) ne record_facts( $after->{ $name } );
+    $at = $step->[0];
 
   }
 
-  return \%keep;
+  my %by_hand;
 
-} ## end sub amended_names
+  for my $step ( @steps ) {
+
+    my ( $old, $made, $by ) = @$step;
+
+    next if $by eq 'fixup';
+
+    my ( $old_note )  = read_note( $old );
+    my ( $made_note ) = read_note( $made );
+
+    next if ! $old_note || ! $made_note;
+
+    my $before = records_by_name( $old_note );
+    my $after  = records_by_name( $made_note );
+    my $tree   = $originals->{ $old } ? tree_entries( $made ) : {};
+
+    for my $name ( keys %$after ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+      next if ! $before->{ $name } || record_facts( $before->{ $name } ) eq record_facts( $after->{ $name } );
+
+      next if defined $tree->{ $name } && $after->{ $name }{ chmod } eq checkout_mode( $tree->{ $name } );
+
+      $by_hand{ $name } = $after->{ $name };
+
+    }
+  } ## end for my $step ( @steps)
+
+  return \%by_hand;
+
+} ## end sub changed_by_hand
+
+# The permission bits, as four octal digits, that a checkout gives a path
+# with this tree entry.
+
+sub checkout_mode {
+
+  my ( $entry ) = @_;
+
+  return sprintf '%04o', ( $entry =~ /\A100644/ ? 0666 : 0777 ) & ~umask;
+
+}
+
+# Where $note and $by_hand disagree about a path, copy the facts $by_hand
+# holds into $note: a fixup applied after the change rewrote the file, and the
+# fresh record holds what git wrote. Returns the number of records changed.
+
+sub keep_by_hand {
+
+  my ( $note, $by_hand ) = @_;
+
+  my $records = records_by_name( $note );
+  my $changed = 0;
+
+  for my $name ( sort keys %$by_hand ) { ## no critic qw( References::ProhibitDoubleSigils )
+
+    my ( $record, $wanted ) = ( $records->{ $name }, $by_hand->{ $name } );
+
+    next if ! $record || $record->{ type } ne $wanted->{ type } || record_facts( $record ) eq record_facts( $wanted );
+
+    for my $field ( qw( chmod mode uid gid extnd_attr ) ) {
+
+      $record->{ $field } = $wanted->{ $field }
+        if exists $wanted->{ $field };
+
+    }
+
+    $changed++;
+
+  }
+
+  return $changed;
+
+} ## end sub keep_by_hand
 
 # Lay the merged note of $new's rewritten parent over $merged for every path
 # $new did not change from that parent: the rebase replayed nothing there, so
@@ -1746,12 +1851,16 @@ sub get_note {
     if ( defined $create_on_missing ) {
 
       get_metadata_from_system();
-      set_note();
-      print "Missing note created.\n";
+
+      print "Missing note created.\n"
+        if set_note() && ! defined $quiet;
 
       return;
 
     }
+
+    # Ordinary: the commit predates gitperms, or was made without its hooks.
+    return if defined $quiet;
 
     # --create-on-missing is a --set option, so the hook to edit is the one
     # that runs --set; post-merge is a link to it.
@@ -1832,8 +1941,9 @@ sub get_note {
 
 } ## end sub get_note
 
-# Stop a --set that will not use its note, saying why: every refusal exits
-# EXIT_REFUSED, so a hook or a script sees one status for all of them.
+# Stop a --set that will not use its note, or a --save that will not replace
+# one, saying why: every refusal exits EXIT_REFUSED, so a hook or a script
+# sees one status for all of them.
 
 sub refuse {
 
@@ -1970,53 +2080,6 @@ sub extnd_attr {
 
 }
 
-# Recreate a fifo, character device, or block device. Only root can make the
-# device nodes, so the mknod(1) call is the root-only path; a fifo goes
-# through POSIX::mkfifo, which needs no privilege and no external command.
-#
-# The mode is left to the caller: every name handled here is also queued for
-# chmod, which runs immediately afterwards.
-
-sub make_special_file {
-
-  my ( $name, $mode, $rdev ) = @_;
-
-  if ( S_ISFIFO( $mode ) ) {
-
-    mkfifo( $name, $mode & 07777 )
-      or warn "Problem making fifo $name: $!\n";
-
-    return;
-
-  }
-
-  my $type
-    = S_ISCHR( $mode ) ? 'c'
-    : S_ISBLK( $mode ) ? 'b'
-    :                    undef;
-
-  if ( ! defined $type ) {
-
-    warn "Unknown special file type for $name, skipping\n";
-    return;
-
-  }
-
-  # glibc splits a dev_t's major and minor numbers across the value rather
-  # than storing them contiguously (sys/sysmacros.h), and that is the encoding
-  # perl's stat reports.
-  my $major = ( ( $rdev >> 8 ) & 0xfff ) | ( ( $rdev >> 32 ) & ~0xfff );
-  my $minor = ( $rdev & 0xff ) | ( ( $rdev >> 12 ) & ~0xff );
-
-  my ( $out, $err, $syserr ) = run_cmd( 'mknod', '--', $name, $type, $major, $minor );
-
-  warn "Problem making special file $name: $err\n"
-    if $syserr;
-
-  return;
-
-} ## end sub make_special_file
-
 # Read the ext2 attribute flags of a file, or undef if they cannot be read.
 # Opening non-blocking keeps a fifo from stalling the whole run, and matches
 # what lsattr(1) does.
@@ -2113,9 +2176,13 @@ sub restor_ctx {
 
     ! defined $quiet && warn sprintf "restorecon %s%s\n", $top, printable( $file );
 
-    print { $restorecon } "$top$file\n";
+    # restorecon expands each line as a glob(3) pattern, braces included, so
+    # a tracked name like '*' would relabel other files.
+    ( my $literal = "$top$file" ) =~ s/([\\*?\[\]{}])/\\$1/g;
 
-  }
+    print { $restorecon } "$literal\n";
+
+  } ## end for my $file ( @$restor_ctx)
 
   # A command on the far end of a pipe is only reaped when the pipe closes, so
   # this is where its exit status turns up -- open reports nothing but its own

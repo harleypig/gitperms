@@ -380,4 +380,49 @@ subtest 'a filename containing % is not injected into a sprintf format' => sub {
 
 };
 
+#-------------------------------------------------------------------------------
+# git cannot read a file whose mode denies it, so it reports the file as
+# modified whatever it holds.
+
+subtest 'a file only its mode makes unreadable is recorded and restored' => sub {
+
+  plan skip_all => 'running as root, which can read any file'
+    if $> == 0;
+
+  my $repo = new_repo();
+
+  my $damaged = write_file( $repo, 'damaged', "content\n" );
+  my $edited  = write_file( $repo, 'edited',  "content\n" );
+
+  chmod 0640, $damaged, $edited;
+
+  commit_all( $repo, 'initial' );
+  run_script( $repo, ['--save'] );
+
+  write_file( $repo, 'edited', "longer content\n" );
+
+  chmod 0000, $damaged, $edited;
+
+  my ( $porcelain ) = git_in( $repo, 'status', '--porcelain', '--untracked-files=no' );
+  like $porcelain, qr/^ M damaged$/m, 'git reports the unreadable file as modified';
+
+  my $set = run_script( $repo, [ '--set', '--quiet' ] );
+
+  is $set->{ exit },   0,   '--set exits 0';
+  is $set->{ stderr }, q{}, 'and complains of nothing';
+
+  is sprintf( '%04o', ( stat $damaged )[2] & 07777 ), '0640', 'the file is back at its recorded mode';
+  is sprintf( '%04o', ( stat $edited )[2] & 07777 ),  '0000', 'one whose size shows it was edited is left alone';
+
+  chmod 0000, $damaged;
+
+  run_script( $repo, [ '--save', '--force' ] );
+
+  my $names = note_names( $repo );
+
+  ok $names->{ damaged },  '--save records the unreadable file';
+  ok ! $names->{ edited }, 'and not the edited one';
+
+};
+
 done_testing();

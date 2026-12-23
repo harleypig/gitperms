@@ -1,13 +1,27 @@
 #!/bin/sh
 
+script="$(git rev-parse --git-common-dir)/hooks/handle_metadata"
+
 # A note already on HEAD means git handed back an existing commit: same tree,
-# parents, message and second, as an amend that changed nothing git hashes
-# can. That note is the commit's record; post-rewrite updates it for an
-# amend, and a rebase replaying a commit unchanged must not lose it.
+# parents, message and second. A commit made again by hand wrote no file, so
+# the note is updated from the files as an amend's is.
+#
+# A rebase or cherry-pick replaying a commit unchanged has just checked its
+# files out at git's default modes, so there the note must be left alone.
 if git notes --ref gitperms list HEAD >/dev/null 2>&1; then
 
-  exit 0
+  for state in rebase-merge CHERRY_PICK_HEAD; do
+
+    [ -e "$(git rev-parse --git-path "$state")" ] && exit 0
+
+  done
+
+  head=$(git rev-parse HEAD)
+
+  echo "$head $head" | "$script" --rewrite amend --quiet
+
+else
+
+  "$script" --save --quiet
 
 fi
-
-"$(git rev-parse --git-common-dir)/hooks/handle_metadata" --save --quiet

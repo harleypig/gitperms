@@ -240,8 +240,11 @@ SKIP: {
     git_in( $repo, 'notes', '--ref', 'gitperms', 'remove', 'HEAD' );
 
     $pkg->can( 't_set_metadata' )->( {} );
+    $pkg->can( 't_set_quiet' )->( undef );
 
     my ( $printed, $warned, $result ) = _call_get_note( $pkg );
+
+    $pkg->can( 't_set_quiet' )->( 1 );
 
     ok !$result, 'get_note reports failure when there is no note';
     is_deeply $pkg->can( 't_get_metadata' )->(), {}, 'no metadata is invented';
@@ -265,10 +268,12 @@ SKIP: {
     $pkg->can( 't_set_create_on_missing' )->( 1 );
     $pkg->can( 't_set_files' )->();
     $pkg->can( 't_set_metadata' )->( {} );
+    $pkg->can( 't_set_quiet' )->( undef );
 
     my ( $printed, $warned, $result ) = _call_get_note( $pkg );
 
     $pkg->can( 't_set_create_on_missing' )->( undef );
+    $pkg->can( 't_set_quiet' )->( 1 );
 
     like $printed, qr/Missing note created/, '--create-on-missing creates the note';
     ok defined note_for_head( $repo ), '...and a note now exists on HEAD';

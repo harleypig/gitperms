@@ -126,12 +126,54 @@ subtest '--save without --force over a note says so, even under --quiet' => sub 
 
   my $again = run_script( $repo, [ '--save', '--quiet' ] );
 
-  isnt $again->{ exit }, 0, 'exits non-zero';
+  is $again->{ exit }, 1, 'exits 1, as every refusal does';
   like $again->{ stderr },   qr/already has a gitperms note/, 'says the note is already there';
   like $again->{ stderr },   qr/--save --force/,              'and how to replace it';
   unlike $again->{ stdout }, qr/Done saving/,                 'without claiming to have saved';
 
   is note_for_head( $repo ), $first, 'the note is untouched';
+
+};
+
+subtest '--quiet says nothing of a missing note' => sub {
+
+  my $repo = committed_repo();
+
+  my $set = run_script( $repo, [ '--set', '--quiet' ] );
+
+  is $set->{ exit },                     0,   '--set exits 0';
+  is "$set->{ stdout }$set->{ stderr }", q{}, 'and prints nothing';
+
+  my $create = run_script( $repo, [ '--set', '--create-on-missing', '--quiet' ] );
+
+  is $create->{ exit },                        0,   '--create-on-missing exits 0';
+  is "$create->{ stdout }$create->{ stderr }", q{}, 'and prints nothing';
+
+  ok defined note_for_head( $repo ), 'having created the note';
+
+};
+
+subtest 'git rebase --apply, which writes no notes, is silent' => sub {
+
+  my ( $repo ) = linked_worktree();
+
+  git_in( $repo, qw( checkout --quiet -b side ) );
+  write_file( $repo, 'side', "side\n" );
+  commit_all( $repo, 'side' );
+
+  git_in( $repo, qw( checkout --quiet master ) );
+  write_file( $repo, 'second', "second\n" );
+  commit_all( $repo, 'second' );
+
+  git_in( $repo, qw( checkout --quiet side ) );
+
+  my ( $out, $err, $status ) = git_in( $repo, qw( rebase --quiet --apply master ) );
+
+  is $status >> 8, 0, 'the rebase succeeded';
+
+  ok ! defined note_for_head( $repo ), 'the rebased commit has no note';
+
+  is "$out$err", q{}, 'and no hook says anything';
 
 };
 
@@ -143,7 +185,7 @@ subtest 'the missing-note hint runs from a linked worktree' => sub {
 
   git_in( $repo, '-C', $linked, 'notes', '--ref', 'gitperms', 'remove', 'HEAD' );
 
-  my ( $out ) = capture_in( $linked, $repo->{ env }, $script, '--set', '--quiet' );
+  my ( $out ) = capture_in( $linked, $repo->{ env }, $script, '--set' );
 
   like $out, qr/does not have a note/, 'the hint is printed';
 

@@ -382,10 +382,94 @@ subtest 'a missing note on HEAD does not turn the rebase into a failure' => sub 
   is $status >> 8, 0, 'the rebase succeeded'
     or diag $err;
 
-  # git hands a hook's stdout to its own stderr.
-  like "$out$err", qr/does not have a note/, 'the restore says there is no note';
+  is "$out$err", q{}, 'and says nothing: a missing note is not a failure';
 
   is mode_of( $sidefile ), '0755', 'sidefile is left as the checkout wrote it';
+
+};
+
+#-------------------------------------------------------------------------------
+# With the dates pinned, undoing a commit and making it again gives the same
+# commit id, its note still in place.
+
+subtest 'a commit undone and made again records the new mode' => sub {
+
+  my $repo = forked_history();
+
+  my $second = File::Spec->catfile( $repo->{ root }, 'second' );
+
+  my ( $before ) = git_in( $repo, 'rev-parse', 'HEAD' );
+
+  git_in( $repo, 'reset', '--quiet', '--soft', 'HEAD~1' );
+
+  chmod 0640, $second;
+
+  my ( undef, $err, $status ) = git_in( $repo, 'commit', '--quiet', '-m', 'second' );
+
+  my ( $after ) = git_in( $repo, 'rev-parse', 'HEAD' );
+
+  is $status >> 8, 0,       'the commit succeeded';
+  is $after,       $before, 'with the same id';
+  is $err,         q{},     'and no hook complained';
+
+  is note_modes( $repo, $repo->{ root } )->{ second }, '0640', 'the note records the new 0640';
+
+};
+
+#-------------------------------------------------------------------------------
+# git replays a merge without the CHERRY_PICK_HEAD it sets for a pick.
+
+subtest 'a rebase that replays a merge unchanged keeps its note' => sub {
+
+  my $repo = forked_history();
+
+  git_in( $repo, 'checkout', '--quiet', 'side' );
+
+  commit_sidefile( $repo, $repo->{ root } );
+
+  # --no-commit, so that `git commit` makes the merge and fires post-commit.
+  git_in( $repo, qw( merge --quiet --no-ff --no-commit master ) );
+  git_in( $repo, qw( commit --quiet -m merged ) );
+
+  my ( $before ) = git_in( $repo, 'rev-parse', 'HEAD' );
+
+  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'the merge records 0700';
+
+  my ( undef, $err, $status ) = git_at( $repo, $repo->{ root }, qw( rebase --quiet --force-rebase --rebase-merges HEAD~2 ) );
+
+  is $status >> 8, 0, 'the rebase succeeded'
+    or diag $err;
+
+  my ( $after ) = git_in( $repo, 'rev-parse', 'HEAD' );
+
+  is $after, $before, 'the replayed merge has the same id';
+
+  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'and its note still records 0700';
+
+};
+
+subtest 'a cherry-pick that gives back a commit keeps its note' => sub {
+
+  my $repo = forked_history();
+
+  git_in( $repo, 'checkout', '--quiet', 'side' );
+
+  commit_sidefile( $repo, $repo->{ root } );
+
+  my ( $before ) = git_in( $repo, 'rev-parse', 'HEAD' );
+
+  git_in( $repo, 'reset', '--quiet', '--hard', 'HEAD~1' );
+
+  my ( undef, $err, $status ) = git_in( $repo, 'cherry-pick', 'ORIG_HEAD' );
+
+  is $status >> 8, 0, 'the cherry-pick succeeded'
+    or diag $err;
+
+  my ( $after ) = git_in( $repo, 'rev-parse', 'HEAD' );
+
+  is $after, $before, 'with the same id';
+
+  is note_modes( $repo, $repo->{ root } )->{ sidefile }, '0700', 'the note still records 0700, not what the checkout wrote';
 
 };
 

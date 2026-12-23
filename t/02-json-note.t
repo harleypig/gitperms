@@ -16,7 +16,7 @@ use File::Spec ();
 use JSON::PP   ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo qw( git_available new_repo git_in write_file commit_all note_for_head );
+use GitPerms::Test::Repo    qw( git_available new_repo git_in write_file commit_all note_for_head );
 
 my $pkg = GitPerms::Test::Harness::load();
 
@@ -136,12 +136,12 @@ my $decoder = JSON::PP->new->utf8;
   # control character in a name must be escaped rather than emitted raw.
   # Checked against the compact form, where the only newline that could appear
   # is one JSON::PP failed to escape (pretty-printing adds structural ones).
-  my $compact = JSON::PP->new->utf8->canonical->encode( { name => [ "with\nnewline\twith\ttab" ] } );
+  my $compact = JSON::PP->new->utf8->canonical->encode( { name => ["with\nnewline\twith\ttab"] } );
 
-  unlike $compact, qr/\n/, 'a newline in a name is never emitted raw';
-  unlike $compact, qr/\t/, 'a tab in a name is never emitted raw';
-  like $compact, qr/\\n/, '...the newline is escaped';
-  like $compact, qr/\\t/, '...and so is the tab';
+  unlike $compact, qr/\n/,  'a newline in a name is never emitted raw';
+  unlike $compact, qr/\t/,  'a tab in a name is never emitted raw';
+  like $compact,   qr/\\n/, '...the newline is escaped';
+  like $compact,   qr/\\t/, '...and so is the tab';
 }
 
 {
@@ -158,7 +158,7 @@ my $decoder = JSON::PP->new->utf8;
 SKIP: {
 
   skip 'git is not available', 1
-    if !git_available();
+    if ! git_available();
 
   my $repo = new_repo();
 
@@ -169,7 +169,7 @@ SKIP: {
   # repository by exporting GIT_DIR and GIT_WORK_TREE before calling them, so
   # do the same here rather than changing directory.
   local %ENV = ( %ENV, %{ $repo->{ env } } );
-  delete $ENV{ $_ } for grep { !defined $repo->{ env }{ $_ } } keys %{ $repo->{ env } };
+  delete $ENV{ $_ } for grep { ! defined $repo->{ env }{ $_ } } keys %{ $repo->{ env } };
 
   local $ENV{ GIT_DIR }       = File::Spec->catdir( $repo->{ root }, '.git' );
   local $ENV{ GIT_WORK_TREE } = $repo->{ root };
@@ -211,7 +211,7 @@ SKIP: {
 
     is_deeply $back, \%metadata, 'the note round-trips through git notes unchanged';
 
-    is $back->{ abc123 }{ 99 }{ mode }, 33188, 'mode came back as a number';
+    is $back->{ abc123 }{ 99 }{ mode },  33188,  'mode came back as a number';
     is $back->{ abc123 }{ 99 }{ chmod }, '0644', 'chmod came back as a string';
 
     # Part of issue #18. A path is bytes, and decoding the note turns those
@@ -221,7 +221,7 @@ SKIP: {
     my $utf8_name = $back->{ abc123 }{ 99 }{ name }[2];
 
     is $utf8_name, "caf\xc3\xa9", 'a non-ASCII name survives the round trip';
-    ok !utf8::is_utf8( $utf8_name ), '...as bytes, the way the filesystem takes it';
+    ok ! utf8::is_utf8( $utf8_name ), '...as bytes, the way the filesystem takes it';
 
     # Restore uses these numerically; a stringified value would still work with
     # ==, so re-encode and inspect the representation.
@@ -246,7 +246,7 @@ SKIP: {
 
     $pkg->can( 't_set_quiet' )->( 1 );
 
-    ok !$result, 'get_note reports failure when there is no note';
+    ok ! $result, 'get_note reports failure when there is no note';
     is_deeply $pkg->can( 't_get_metadata' )->(), {}, 'no metadata is invented';
 
     # Issue #13. The missing case used to be recognised by matching git's own
@@ -254,10 +254,8 @@ SKIP: {
     # v1.8.0 and v2.43.0 -- so the branch became unreachable and the generic
     # error path ran instead. Existence is now asked of `git notes list`,
     # which answers with an exit status.
-    like $printed, qr/does not have a note associated with it/,
-      '[#13] the missing-note guidance is printed';
-    is $warned, q{},
-      '[#13] ...and no raw git error reaches the user';
+    like $printed, qr/does not have a note associated with it/, '[#13] the missing-note guidance is printed';
+    is $warned, q{}, '[#13] ...and no raw git error reaches the user';
 
   };
 
@@ -278,10 +276,9 @@ SKIP: {
     like $printed, qr/Missing note created/, '--create-on-missing creates the note';
     ok defined note_for_head( $repo ), '...and a note now exists on HEAD';
 
-    unlike $printed, qr/does not have a note associated with it/,
-      '...instead of printing the guidance';
+    unlike $printed, qr/does not have a note associated with it/, '...instead of printing the guidance';
 
-    ok !$result, 'the note is created rather than applied on this run';
+    ok ! $result, 'the note is created rather than applied on this run';
 
   };
 
@@ -315,7 +312,7 @@ SKIP: {
 
   };
 
-}
+} ## end SKIP:
 
 #-------------------------------------------------------------------------------
 # get_note prints on stdout and warns on stderr; both have to be captured to
@@ -331,16 +328,16 @@ sub _call_get_note {
 
   open my $capture, '>', \$printed or die "in-memory capture failed: $!";
 
-  my $old = select $capture;  ## no critic ( InputOutput::ProhibitOneArgSelect )
+  my $old = select $capture; ## no critic ( InputOutput::ProhibitOneArgSelect )
 
   my $result = eval { $package->can( 'get_note' )->() };
 
-  select $old;                ## no critic ( InputOutput::ProhibitOneArgSelect )
+  select $old; ## no critic ( InputOutput::ProhibitOneArgSelect )
 
   close $capture;
 
   return ( $printed, $warned, $result );
 
-}
+} ## end sub _call_get_note
 
 done_testing();

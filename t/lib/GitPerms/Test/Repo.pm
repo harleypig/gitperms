@@ -10,13 +10,13 @@ package GitPerms::Test::Repo;
 use strict;
 use warnings;
 
-use Cwd            ();
-use Exporter       'import';
-use File::Path     qw( mkpath );
-use File::Spec     ();
-use File::Temp     qw( tempdir );
+use Cwd ();
+use Exporter 'import';
+use File::Path              qw( mkpath );
+use File::Spec              ();
+use File::Temp              qw( tempdir );
 use GitPerms::Test::Harness ();
-use POSIX          ();
+use POSIX                   ();
 
 our @EXPORT_OK = qw(
   capture
@@ -46,9 +46,9 @@ sub _capture {
   my $pid = fork;
 
   die "fork failed: $!\n"
-    if !defined $pid;
+    if ! defined $pid;
 
-  if ( !$pid ) {
+  if ( ! $pid ) {
 
     ## no critic ( InputOutput::ProhibitBarewordFileHandles InputOutput::RequireCheckedOpen )
     open STDOUT, '>', $out_file->filename or POSIX::_exit( 127 );
@@ -71,7 +71,7 @@ sub _capture {
 
     exec { $cmd[0] } @cmd or POSIX::_exit( 127 );
 
-  }
+  } ## end if ( ! $pid )
 
   waitpid $pid, 0;
 
@@ -79,7 +79,7 @@ sub _capture {
 
   return ( _slurp( $out_file->filename ), _slurp( $err_file->filename ), $status );
 
-}
+} ## end sub _capture
 
 sub _slurp {
 
@@ -138,20 +138,20 @@ sub _sandbox_env {
   my ( $home ) = @_;
 
   return {
-    HOME                 => $home,
-    XDG_CONFIG_HOME      => File::Spec->catdir( $home, 'xdg' ),
-    GIT_CONFIG_NOSYSTEM  => '1',
-    GIT_AUTHOR_NAME      => 'gitperms tests',
-    GIT_AUTHOR_EMAIL     => 'tests@example.invalid',
-    GIT_COMMITTER_NAME   => 'gitperms tests',
-    GIT_COMMITTER_EMAIL  => 'tests@example.invalid',
-    GIT_AUTHOR_DATE      => '2020-01-01T00:00:00 +0000',
-    GIT_COMMITTER_DATE   => '2020-01-01T00:00:00 +0000',
-    GIT_DIR              => undef,
-    GIT_WORK_TREE        => undef,
+    HOME                => $home,
+    XDG_CONFIG_HOME     => File::Spec->catdir( $home, 'xdg' ),
+    GIT_CONFIG_NOSYSTEM => '1',
+    GIT_AUTHOR_NAME     => 'gitperms tests',
+    GIT_AUTHOR_EMAIL    => 'tests@example.invalid',
+    GIT_COMMITTER_NAME  => 'gitperms tests',
+    GIT_COMMITTER_EMAIL => 'tests@example.invalid',
+    GIT_AUTHOR_DATE     => '2020-01-01T00:00:00 +0000',
+    GIT_COMMITTER_DATE  => '2020-01-01T00:00:00 +0000',
+    GIT_DIR             => undef,
+    GIT_WORK_TREE       => undef,
   };
 
-}
+} ## end sub _sandbox_env
 
 #-------------------------------------------------------------------------------
 # Create an initialised repository. Returns a hashref describing it:
@@ -177,7 +177,7 @@ sub new_repo {
 
   return $repo;
 
-}
+} ## end sub new_repo
 
 #-------------------------------------------------------------------------------
 
@@ -198,7 +198,7 @@ sub write_file {
   my $path = File::Spec->catfile( $repo->{ root }, $relative );
 
   my ( undef, $dir ) = ( File::Spec->splitpath( $path ) )[ 0, 1 ];
-  mkpath( $dir ) if length $dir && !-d $dir;
+  mkpath( $dir ) if length $dir && ! -d $dir;
 
   open my $fh, '>', $path
     or die "Unable to write $path: $!\n";
@@ -210,7 +210,7 @@ sub write_file {
 
   return $path;
 
-}
+} ## end sub write_file
 
 #-------------------------------------------------------------------------------
 
@@ -244,13 +244,7 @@ sub run_script {
 
   my ( $out, $err, $status ) = _capture( $cwd, \%env, @cmd, @{ $args || [] } );
 
-  return {
-    stdout => $out,
-    stderr => $err,
-    status => $status,
-    exit   => $status >> 8,
-    signal => $status & 127,
-  };
+  return { stdout => $out, stderr => $err, status => $status, exit => $status >> 8, signal => $status & 127, };
 
 }
 
@@ -285,9 +279,9 @@ sub run_with_timeout {
   my $pid = fork;
 
   die "fork failed: $!\n"
-    if !defined $pid;
+    if ! defined $pid;
 
-  if ( !$pid ) {
+  if ( ! $pid ) {
 
     ## no critic ( InputOutput::ProhibitBarewordFileHandles InputOutput::RequireCheckedOpen )
     open STDOUT, '>', $tmp->filename or POSIX::_exit( 127 );
@@ -307,7 +301,7 @@ sub run_with_timeout {
 
     last if $reaped == $pid;
 
-    select undef, undef, undef, 0.05;  ## no critic ( BuiltinFunctions::ProhibitSleepViaSelect )
+    select undef, undef, undef, 0.05; ## no critic ( BuiltinFunctions::ProhibitSleepViaSelect )
 
   }
 
@@ -322,6 +316,6 @@ sub run_with_timeout {
 
   return ( 0, $? >> 8, _slurp( $tmp->filename ) );
 
-}
+} ## end sub run_with_timeout
 
 1;

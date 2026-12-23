@@ -12,7 +12,7 @@ use lib 't/lib';
 use Test::More;
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo qw( run_with_timeout );
+use GitPerms::Test::Repo    qw( run_with_timeout );
 
 my $pkg = GitPerms::Test::Harness::load();
 
@@ -100,10 +100,9 @@ my $big = 256 * 1024;
       my ( $out, $err ) = $run_cmd->( $^X, '-e', "print STDERR 'e' x $big; print STDOUT \"done\\n\";" );
       die 'wrong lengths' if length( $err ) != $big || $out ne 'done';
       return;
-    }
-  );
+    } );
 
-  ok !$timed_out, "stderr larger than the pipe buffer ($big bytes) does not deadlock";
+  ok ! $timed_out, "stderr larger than the pipe buffer ($big bytes) does not deadlock";
   is $exit, 0, '...and both streams come back intact';
 }
 
@@ -114,10 +113,9 @@ my $big = 256 * 1024;
       my ( $out, $err ) = $run_cmd->( $^X, '-e', "print STDOUT 'o' x $big; print STDERR \"note\\n\";" );
       die 'wrong lengths' if length( $out ) != $big || $err ne 'note';
       return;
-    }
-  );
+    } );
 
-  ok !$timed_out, 'stdout larger than the pipe buffer does not deadlock';
+  ok ! $timed_out, 'stdout larger than the pipe buffer does not deadlock';
   is $exit, 0, '...and both streams come back intact';
 }
 
@@ -128,10 +126,9 @@ my $big = 256 * 1024;
       my ( $out, $err ) = $run_cmd->( $^X, '-e', "print STDOUT 'o' x $big; print STDERR 'e' x $big;" );
       die 'wrong lengths' if length( $out ) != $big || length( $err ) != $big;
       return;
-    }
-  );
+    } );
 
-  ok !$timed_out, 'both streams over the pipe buffer at once do not deadlock';
+  ok ! $timed_out, 'both streams over the pipe buffer at once do not deadlock';
   is $exit, 0, '...and both come back at full length';
 }
 
@@ -151,8 +148,8 @@ my $big = 256 * 1024;
   # command that cannot be spawned has to surface as an error, not as silence.
   my ( $out, $err, $syserr ) = $run_cmd->( 'gitperms-no-such-command-exists' );
 
-  is $syserr, -1, 'a command that cannot be spawned returns -1 as $syserr';
-  is $out, q{}, '...with empty stdout';
+  is $syserr, -1,  'a command that cannot be spawned returns -1 as $syserr';
+  is $out,    q{}, '...with empty stdout';
   ok length $err, '...and the reason in $err';
 }
 
@@ -174,17 +171,15 @@ my $big = 256 * 1024;
   SKIP: {
 
     skip 'the child was not killed by a signal on this host', 1
-      if !( $signalled & 127 );
+      if ! ( $signalled & 127 );
 
-    is $describe->( $signalled ), 'was killed by signal 9',
-      'a signal is named as a signal, not folded into an exit code';
+    is $describe->( $signalled ), 'was killed by signal 9', 'a signal is named as a signal, not folded into an exit code';
 
   }
 
   my ( undef, undef, $unspawnable ) = $run_cmd->( 'gitperms-no-such-command-exists' );
 
-  is $describe->( $unspawnable ), 'could not be run',
-    'run_cmd\'s -1 is not read as a status at all';
+  is $describe->( $unspawnable ), 'could not be run', 'run_cmd\'s -1 is not read as a status at all';
 
   is $describe->( 0 ), 'exited 0', 'success is still describable';
 }

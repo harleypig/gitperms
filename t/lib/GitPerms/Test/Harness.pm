@@ -74,11 +74,7 @@ my $PREFIX = 't_';
 
 sub _declarations {
 
-  my @lines = (
-    ( map {"my \$$_;"} @SCALARS ),
-    ( map {"my \@$_;"} @ARRAYS ),
-    ( map {"my \%$_;"} @HASHES ),
-  );
+  my @lines = ( ( map { "my \$$_;" } @SCALARS ), ( map { "my \@$_;" } @ARRAYS ), ( map { "my \%$_;" } @HASHES ), );
 
   return join "\n", @lines;
 
@@ -105,7 +101,7 @@ sub _accessors {
 
   return join "\n", @lines;
 
-}
+} ## end sub _accessors
 
 #-------------------------------------------------------------------------------
 # Compile the script's prelude + subroutines into $PACKAGE. Idempotent.
@@ -121,33 +117,27 @@ sub load {
 
   die "Harness out of date: $path no longer starts its top-level body with "
     . "'my \$git_dir = get_git_dir()'. Update GitPerms::Test::Harness.\n"
-    if !defined $prelude;
+    if ! defined $prelude;
 
   my ( $subs ) = $src =~ m{^ \#{20,} \s*? $ (.*) \z}msx;
 
   die "Harness out of date: $path no longer separates its subroutines with a "
     . "run of 20+ '#'. Update GitPerms::Test::Harness.\n"
-    if !defined $subs;
+    if ! defined $subs;
 
   # The script's own 'use strict/warnings' come along inside $prelude.
-  my $code = join "\n",
-    "package $PACKAGE;",
-    $prelude,
-    _declarations(),
-    $subs,
-    _accessors(),
-    '1;';
+  my $code = join "\n", "package $PACKAGE;", $prelude, _declarations(), $subs, _accessors(), '1;';
 
-  my $ok = eval $code;  ## no critic ( BuiltinFunctions::ProhibitStringyEval )
+  my $ok = eval $code; ## no critic ( BuiltinFunctions::ProhibitStringyEval )
 
   die "Unable to compile $path into $PACKAGE: $@\n"
-    if !$ok;
+    if ! $ok;
 
   $loaded = 1;
 
   return $PACKAGE;
 
-}
+} ## end sub load
 
 #-------------------------------------------------------------------------------
 # Convenience: call a subroutine (or read a constant) in the loaded package.

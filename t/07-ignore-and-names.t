@@ -24,7 +24,7 @@ use JSON::PP   ();
 use GitPerms::Test::Repo qw( git_available new_repo git_in write_file commit_all run_script note_for_head );
 
 plan skip_all => 'git is not available'
-  if !git_available();
+  if ! git_available();
 
 #-------------------------------------------------------------------------------
 
@@ -50,7 +50,7 @@ sub note_names {
 
   return \%seen;
 
-}
+} ## end sub note_names
 
 #-------------------------------------------------------------------------------
 
@@ -72,8 +72,8 @@ subtest 'the ignore list excludes unstaged modifications' => sub {
 
   my $names = note_names( $repo );
 
-  ok $names->{ clean },     'the clean file is recorded';
-  ok !$names->{ modified }, 'the unstaged modification is excluded, as intended';
+  ok $names->{ clean },      'the clean file is recorded';
+  ok ! $names->{ modified }, 'the unstaged modification is excluded, as intended';
 
 };
 
@@ -102,8 +102,8 @@ subtest 'the ignore list excludes staged changes' => sub {
 
   my $names = note_names( $repo );
 
-  ok $names->{ clean },   'the clean file is still recorded';
-  ok !$names->{ staged }, 'a staged change is excluded like an unstaged one';
+  ok $names->{ clean },    'the clean file is still recorded';
+  ok ! $names->{ staged }, 'a staged change is excluded like an unstaged one';
 
 };
 
@@ -138,8 +138,8 @@ subtest 'the ignore list excludes both sides of a rename' => sub {
 
   my $names = note_names( $repo );
 
-  ok $names->{ stable },  'the untouched file is recorded';
-  ok !$names->{ before }, 'the path the rename came from is excluded';
+  ok $names->{ stable },   'the untouched file is recorded';
+  ok ! $names->{ before }, 'the path the rename came from is excluded';
 
 };
 
@@ -168,11 +168,10 @@ subtest 'the ignore list also excludes deletions and both-column changes' => sub
 
   my $names = note_names( $repo );
 
-  ok $names->{ keep },     'the clean file is recorded';
-  ok !$names->{ deleted }, 'the deleted file is excluded';
+  ok $names->{ keep },      'the clean file is recorded';
+  ok ! $names->{ deleted }, 'the deleted file is excluded';
 
-  ok !$names->{ both },
-    'a file changed in both columns is excluded too';
+  ok ! $names->{ both }, 'a file changed in both columns is excluded too';
 
 };
 
@@ -190,16 +189,16 @@ subtest 'a file whose name git would C-quote is still handled' => sub {
   my $repo = new_repo();
 
   my %name = (
-    plain      => 'plain',
-    space      => 'with space',
-    colon      => 'with:colon',
-    dash       => '-leading-dash',
-    yaml_yes   => 'yes',
-    numeric    => '123',
-    dquote     => 'with"quote',
-    backslash  => 'with\\backslash',
-    utf8       => "caf\xc3\xa9",
-    newline    => "new\nline",
+    plain     => 'plain',
+    space     => 'with space',
+    colon     => 'with:colon',
+    dash      => '-leading-dash',
+    yaml_yes  => 'yes',
+    numeric   => '123',
+    dquote    => 'with"quote',
+    backslash => 'with\\backslash',
+    utf8      => "caf\xc3\xa9",
+    newline   => "new\nline",
   );
 
   for my $label ( sort keys %name ) {
@@ -225,15 +224,12 @@ subtest 'a file whose name git would C-quote is still handled' => sub {
   my $names = note_names( $repo );
 
   # Names git passes through verbatim.
-  ok $names->{ $name{ $_ } }, "'$_' is recorded"
-    for qw( plain space colon dash yaml_yes numeric );
+  ok $names->{ $name{ $_ } }, "'$_' is recorded" for qw( plain space colon dash yaml_yes numeric );
 
   # Names git would have quoted.
-  ok $names->{ $name{ $_ } }, "'$_' is recorded"
-    for qw( dquote backslash utf8 newline );
+  ok $names->{ $name{ $_ } }, "'$_' is recorded" for qw( dquote backslash utf8 newline );
 
-  unlike $result->{ stderr }, qr/Problem getting stat on/,
-    'no path was handed to lstat in its quoted form';
+  unlike $result->{ stderr }, qr/Problem getting stat on/, 'no path was handed to lstat in its quoted form';
 
   # The restore side reads the same list, so it has to match the names back to
   # their own entries rather than skipping them.
@@ -257,8 +253,10 @@ subtest 'a name that survives quoting round-trips through the note' => sub {
 
   my $repo = new_repo();
 
-  my @names = ( 'plain', 'with space', 'with:colon', "with'quote", '-leading-dash',
-    'yes', 'no', 'null', '123', '0644', 'with#hash', '100%', '@anchor', '*glob' );
+  my @names = (
+    'plain', 'with space', 'with:colon', "with'quote", '-leading-dash', 'yes', 'no', 'null',
+    '123',   '0644',       'with#hash',  '100%',       '@anchor',       '*glob'
+  );
 
   for my $name ( @names ) {
 
@@ -362,8 +360,7 @@ subtest 'a filename containing % is not injected into a sprintf format' => sub {
 
   like $noisy->{ stderr }, qr/^chmod /m, '...and chmod_file was reached';
 
-  like $noisy->{ stderr }, qr/\Qa%sb\E/,
-    '...reporting the name verbatim rather than swallowing the directive';
+  like $noisy->{ stderr }, qr/\Qa%sb\E/, '...reporting the name verbatim rather than swallowing the directive';
 
   for my $name ( @names ) {
 

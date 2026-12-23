@@ -21,10 +21,10 @@ use Test::More;
 use File::Spec ();
 
 use GitPerms::Test::Harness ();
-use GitPerms::Test::Repo qw( capture_in git_available new_repo git_in write_file commit_all );
+use GitPerms::Test::Repo    qw( capture_in git_available new_repo git_in write_file commit_all );
 
 plan skip_all => 'git is not available'
-  if !git_available();
+  if ! git_available();
 
 my $setup = File::Spec->catfile( ( File::Spec->splitpath( GitPerms::Test::Harness::script_path() ) )[1], 'setup' );
 
@@ -46,11 +46,11 @@ sub installed_repo {
   my ( undef, $commit_err ) = commit_all( $repo, 'initial' );
 
   die "no note after the first commit; post-commit is broken in a plain clone: $commit_err"
-    if !defined note_in( $repo, $repo->{ root } );
+    if ! defined note_in( $repo, $repo->{ root } );
 
   return $repo;
 
-}
+} ## end sub installed_repo
 
 #-------------------------------------------------------------------------------
 
@@ -371,8 +371,8 @@ subtest 'setup warns when core.hooksPath is a tracked directory' => sub {
   # The leading dash is a legal name that cp, ln and chmod would read as an
   # option.
   write_file( $repo, '-hooks/README', "hooks\n" );
-  git_in( $repo, 'add', '--', '-hooks/README' );
-  git_in( $repo, 'commit', '--quiet', '-m', 'hooks' );
+  git_in( $repo, 'add',    '--',             '-hooks/README' );
+  git_in( $repo, 'commit', '--quiet',        '-m', 'hooks' );
   git_in( $repo, 'config', 'core.hooksPath', '-hooks' );
 
   my ( $out, $err, $exit ) = run_setup( $repo, $repo->{ base }, $repo->{ root } );

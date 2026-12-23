@@ -85,9 +85,9 @@ file you edited, although `git status` shows nothing to commit.
 **During a rebase**, the `post-index-change` hook prevents this. Without the
 hook, a rebase can stop with "Your local changes to the following files would
 be overwritten by merge" when it replays a commit that changes a restored
-file. That still happens in an install that lacks the hook (see [Updating an
-earlier install][updating]) and with git older than 2.22, which does not run
-it. Refresh git's index and carry on:
+file. You can still see this if your install lacks the hook (see [Updating an
+earlier install][updating]) or your git is older than 2.22, which does not run
+that hook. If a rebase stops this way, refresh git's index and carry on:
 
 ```sh
 git update-index --refresh
@@ -95,8 +95,9 @@ git rebase --continue
 ```
 
 **`git reset --keep` straight after a checkout** can fail with "Entry
-'app.conf' not uptodate. Cannot merge.", naming one of your files. The hook
-does not cover this. Refresh the index, then run the reset again:
+'app.conf' not uptodate. Cannot merge.", with the name of one of your files in
+place of `app.conf`. The hook does not cover this. Refresh the index with the
+command below, then run the reset again:
 
 ```sh
 git update-index --refresh

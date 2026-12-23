@@ -47,8 +47,9 @@ by hand.
 When hooks already exist, add gitperms to them by hand. Each gitperms hook is
 a short script, and all but `post-index-change` call `handle_metadata`.
 [Step 1 of the update procedure][step1] shows where each file goes, but its
-`cp` and `ln` replace existing hooks, so copy each gitperms hook's lines into
-your own hook of the same name instead.
+`cp` and `ln` replace existing hooks, so copy each gitperms hook's lines to
+the end of your own hook of the same name instead. Some of them exit the
+script, so anything after them might not run.
 
 Copy `handle_metadata` itself into the main repository's `.git/hooks`, and
 keep it executable. It goes there even when `core.hooksPath` is set, because

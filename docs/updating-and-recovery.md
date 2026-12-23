@@ -53,7 +53,8 @@ If it prints anything, update. Five differences matter most:
   stop if a later fixup rewrites the file, and writes no notes for the commits
   that `git rebase --apply` makes. Newer versions handle all three.
 - **A missing `post-index-change` hook**, as in every install from `v0.1.1` or
-  earlier, can make a rebase [stop on a clean tree][stops].
+  earlier, can make a rebase stop because git
+  [takes a restored file for an edited one][stops].
 
 Copy in all five hooks (`post-merge` is a link to `post-checkout`) and the
 tool. The hooks go in the directory git runs hooks from, which is `.git/hooks`
@@ -62,8 +63,13 @@ unless `core.hooksPath` is set; `handle_metadata` always goes in `.git/hooks`.
 **If you added gitperms to hooks of your own, do not run the first `cp` or the
 `ln`, which replace them.** Copy the changed gitperms lines into your hooks
 instead. The comparison above always lists those hooks, so read them against
-the clone's. Check for a `post-index-change` hook of your own too: `setup` in
-`v0.1.1` and earlier did not look for one.
+the clone's.
+
+**However you installed gitperms, first look for a `post-index-change` hook of
+your own.** `setup` in `v0.1.1` and earlier did not check for one, and the
+first `cp` below replaces it. If you have one, leave `post-index-change` out
+of that `cp`, and add the lines of the gitperms hook to the end of yours. They
+finish with `exit 0`, so anything after them would not run.
 
 ```sh
 hooks=$(git rev-parse --git-path hooks)

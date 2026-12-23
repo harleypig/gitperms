@@ -39,7 +39,7 @@ updates:
       prefix: "chore"
       include: "scope"
 
-  # The pre-commit release CI installs. requirements.txt is compiled from
+  # The pre-commit release that CI installs. requirements.txt is compiled from
   # requirements.in, and Dependabot recompiles it, hashes included.
   - package-ecosystem: "pip"
     directory: "/.github/pre-commit"

@@ -9,7 +9,7 @@ name: Workflow lint
 # reads GitHub's advisory database, and nothing else here would report an
 # advisory: Dependabot raises no alert for an action pinned to a commit SHA.
 # The weekly run is for that audit, since an advisory can be published against
-# an action no commit has touched.
+# an action when nothing in this repository has changed.
 
 on:
   push:
@@ -55,8 +55,9 @@ jobs:
           persist-credentials: false
 
       # Each image is pinned in its own Dockerfile, its one home, where
-      # Dependabot can bump it; this step reads the FROM lines. Pulled in
-      # their own step so a slow registry is told apart from a slow lint.
+      # Dependabot can bump it; this step reads the FROM lines. The images
+      # are pulled in their own step so that a slow registry can be told
+      # apart from a slow lint.
       - name: Pull the lint images
         id: images
         timeout-minutes: 3

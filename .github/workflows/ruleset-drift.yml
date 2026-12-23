@@ -40,7 +40,8 @@ jobs:
   ruleset-drift:
     name: ruleset-drift
     runs-on: ubuntu-24.04
-    # First run 9 s (2026-12-22). The rest is room for a slow API.
+    # The first run took 9 s (2026-12-22); the rest of the limit is room for a
+    # slow API.
     timeout-minutes: 5
 
     steps:

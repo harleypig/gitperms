@@ -9,11 +9,13 @@
 # Records and live rulesets pair up by name, and one without the other is a
 # difference. Each side is reduced before comparing:
 #
-# - Only name, target, enforcement, conditions and rules are compared. The
-#   rest of a live ruleset (ids, dates, links) describes it, not what it does.
+# - Only name, target, enforcement, conditions, rules and, where the token can
+#   read it, bypass_actors are compared. The rest of a live ruleset (ids,
+#   dates, links) describes it, not what it does.
 # - A field that is false, null, 0 or empty counts the same as a missing one,
-#   on both sides. GitHub fills some of these in on reading back and leaves
-#   others out. A field that turned on is never empty, so it still shows.
+#   on both sides. When a ruleset is read back, GitHub fills some of these in
+#   and leaves others out. A field that has been turned on is never empty, so
+#   that difference still shows.
 # - Lists are sorted; their order means nothing to GitHub.
 #
 # bypass_actors is returned only to a caller with write access to the ruleset

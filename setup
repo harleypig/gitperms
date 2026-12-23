@@ -61,8 +61,8 @@ fi
 
 if [ -e "${hooks}/post-commit" ] || [ -e "${hooks}/post-checkout" ] || [ -e "${hooks}/post-merge" ] || [ -e "${hooks}/post-rewrite" ] || [ -e "${hooks}/post-index-change" ]; then
 
-  echo "One of ${hooks}/post-{commit,checkout,merge,rewrite,index-change} hooks already exist"
-  echo "You will have to setup gitperms manually"
+  echo "One or more of the ${hooks}/post-{commit,checkout,merge,rewrite,index-change} hooks already exist"
+  echo "You will have to set up gitperms manually"
   exit 1
 
 fi

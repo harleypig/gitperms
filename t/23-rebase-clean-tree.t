@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 
-# A rebase must not stop on a clean tree because post-checkout restored
-# recorded times and modes (#73). git loads the index before it runs that
+# When post-checkout restores recorded times and modes, that must not make a
+# rebase stop on a clean tree (#73). git loads the index before it runs that
 # hook, writes the same entries back afterwards, and then refuses to replay a
 # commit over a file whose times no longer match them. post-index-change
 # refreshes the index after that write.
@@ -118,7 +118,8 @@ sub note_modes {
 
 #-------------------------------------------------------------------------------
 # Run a rebase in $dir and check that it finished, on a clean tree, with
-# `keep` at its recorded 0700 and mtime on disk and in HEAD's note.
+# `keep` at its recorded mode (0700) and mtime on disk, and at 0700 in HEAD's
+# note.
 
 sub rebase_completes {
 
@@ -272,8 +273,9 @@ subtest 'a rebase that keeps merges' => sub {
 };
 
 #-------------------------------------------------------------------------------
-# git compares the index's checksum with the file before one of its writes,
-# which index.skipHash (feature.manyFiles) makes always match.
+# Before one of its writes, git checks that the index file on disk still has
+# the checksum it had when git loaded it. index.skipHash, which
+# feature.manyFiles turns on, makes that check always pass.
 
 subtest 'with index.skipHash' => sub {
 
